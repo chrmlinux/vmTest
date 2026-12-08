@@ -1,14 +1,15 @@
-// Minimal blink sketch used to verify the build pipeline.
-
-#define DELAY_MSEC 100
+// Echo test: print a heartbeat and echo back received lines.
 void setup() {
-  // Configure the onboard LED pin as an output.
+  Serial.begin(9600);
   pinMode(LED_BUILTIN, OUTPUT);
+  Serial.println("hello");
 }
 
 void loop() {
-  digitalWrite(LED_BUILTIN, HIGH);  // LED on
-  delay(DELAY_MSEC);
-  digitalWrite(LED_BUILTIN, LOW);   // LED off
-  delay(DELAY_MSEC);
+  if (Serial.available()) {
+    String s = Serial.readStringUntil('\n');
+    Serial.print("got: ");
+    Serial.println(s);
+    digitalWrite(LED_BUILTIN, !digitalRead(LED_BUILTIN)); // toggle LED on each line
+  }
 }
