@@ -32,7 +32,7 @@ for (let i = 0; i <= 7; i++) PIN_MAP[`D${i}`] = { port: "D", bit: i };      // D
 for (let i = 8; i <= 13; i++) PIN_MAP[`D${i}`] = { port: "B", bit: i - 8 }; // D8-D13 = PORTB0-5
 for (let i = 0; i <= 5; i++) PIN_MAP[`A${i}`] = { port: "C", bit: i };      // A0-A5  = PORTC0-5
 
-const LED_COLORS = {
+export const LED_COLORS = {
   red: "#ff4d4d",
   green: "#3ddc6b",
   blue: "#4d9bff",

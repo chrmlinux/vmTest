@@ -17,6 +17,12 @@
     --led-off: #5a2a2a;
     --led-on: #ff4d4d;
     --led-glow: rgba(255, 77, 77, 0.55);
+    --wire-gnd: #444;
+    --wire-vcc: #d33;
+    --wire-sda: #2b7bff;
+    --wire-scl: #2aa84a;
+    --wire-def: #8b949e;
+    --oled-body: #223042;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -27,6 +33,7 @@
       --line: #30363d;
       --board-edge: #0e3d33;
       --led-off: #4a2323;
+      --wire-gnd: #9aa3ad;
     }
   }
   body {
@@ -50,16 +57,6 @@
   }
   .part { text-align: center; }
   .part .cap { margin-top: 0.25rem; font-size: 0.8rem; color: var(--muted); }
-  .led {
-    width: 36px;
-    height: 36px;
-    margin: 0 auto;
-    border-radius: 50%;
-    background: var(--led-off);
-    border: 1.5px solid #00000055;
-    transition: background 0.03s;
-  }
-  .led.on { background: var(--on); box-shadow: 0 0 14px var(--on); }
   .oled {
     display: block;
     width: min(100%, 256px);
@@ -70,6 +67,28 @@
     image-rendering: pixelated;
   }
   #diagWarn { text-align: center; margin: 0 0 1rem; min-height: 1.2em; }
+  .hint { text-align: center; margin: 0.25rem 0 0.75rem; }
+  .wiring { display: block; width: 100%; max-width: 760px; height: auto; margin: 0 auto; }
+  .wiring .body.uno { fill: var(--board); stroke: var(--board-edge); stroke-width: 3; }
+  .wiring .body.oled { fill: var(--oled-body); stroke: #00000055; stroke-width: 2; }
+  .wiring .title { fill: #ffffffcc; font: 11px ui-monospace, monospace; text-anchor: middle; pointer-events: none; }
+  .wiring .title.dark { fill: var(--fg); font-size: 10px; }
+  .wiring .led-body { fill: var(--led-off); stroke: #00000055; stroke-width: 1.5; }
+  .wiring .led-body.on { fill: var(--on); filter: drop-shadow(0 0 8px var(--on)); }
+  .wiring .pin-label { fill: #ffffffcc; font: 8px ui-monospace, monospace; text-anchor: middle; pointer-events: none; }
+  .wiring .pin-label.dark { fill: var(--fg); }
+  .wiring .pin { cursor: crosshair; touch-action: none; }
+  .wiring .pin-hit { fill: transparent; }
+  .wiring .pin-dot { fill: #e6c34a; stroke: #00000066; stroke-width: 1; pointer-events: none; }
+  .wiring .pin:hover .pin-dot, .wiring .pin.hot .pin-dot { fill: #fff; stroke: var(--accent); stroke-width: 2; }
+  .wiring .wire { fill: none; stroke: var(--wire-def); stroke-width: 2.5; stroke-linecap: round; pointer-events: none; }
+  .wiring .wire.gnd { stroke: var(--wire-gnd); }
+  .wiring .wire.vcc { stroke: var(--wire-vcc); }
+  .wiring .wire.sda { stroke: var(--wire-sda); }
+  .wiring .wire.scl { stroke: var(--wire-scl); }
+  .wiring .wire.temp { stroke-dasharray: 5 4; }
+  .wiring .wire-hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
+  .wiring .wirewrap:hover .wire { stroke-width: 4; opacity: 0.7; }
   .panel {
     background: var(--panel);
     border: 1px solid var(--line);
@@ -134,7 +153,11 @@
   <h1>vmTest</h1>
   <p id="sim" class="muted">Loading...</p>
 
-  <!-- Parts (LEDs, OLEDs) are generated from the wiring in diagram.json -->
+  <!-- Schematic: drag from pin to pin to wire, click a wire to delete it -->
+  <svg id="wiring" class="wiring" role="img" aria-label="Wiring"></svg>
+  <p class="muted hint">ピンからピンへドラッグでつなぎます。線をクリックすると消えます。</p>
+
+  <!-- OLED displays -->
   <div id="parts" class="parts"></div>
   <p id="diagWarn" class="muted"></p>
 
@@ -182,6 +205,7 @@ import {
 } from "https://cdn.jsdelivr.net/npm/avr8js@0.20.0/+esm";
 import { SSD1306, I2CBus } from "./ssd1306.js";
 import { DEFAULT_DIAGRAM, parseDiagram, resolveDiagram } from "./diagram.js";
+import { createWiring } from "./wiring.js";
 
 // ---- Configuration ---------------------------------------------------------
 const OWNER = "chrmlinux";
@@ -392,65 +416,93 @@ function parseHex(text) {
   return new Uint16Array(bytes.buffer);
 }
 
-// Build the parts view (LEDs, OLEDs) from a resolved diagram.
-// Returns the handles the run loop needs.
-function buildParts(cfg) {
-  partsEl.replaceChildren();
-  const leds = [];
-  const oleds = [];
+// ---- Live wiring -----------------------------------------------------------
+let currentDiagram = null;   // editable diagram of the running program
+let sim = null;              // handles of the running program (ports, bus, parts)
 
-  for (const item of cfg.items) {
-    const box = document.createElement("div");
-    box.className = "part";
-    const cap = document.createElement("div");
-    cap.className = "cap";
-
-    if (item.type === "led") {
-      const el = document.createElement("div");
-      el.className = "led";
-      el.style.setProperty("--on", item.color);
-      cap.textContent = item.pin ? `${item.id} (${item.pin})` : item.id;
-      box.append(el, cap);
-      leds.push({ el, port: item.port, bit: item.bit });
-    } else {
-      const canvas = document.createElement("canvas");
-      canvas.className = "oled";
-      canvas.width = 128;
-      canvas.height = 64;
-      cap.textContent = `${item.id} (0x${item.address.toString(16).toUpperCase()})`;
-      box.append(canvas, cap);
-      oleds.push({ dev: new SSD1306(canvas), address: item.address, attach: item.attach });
-    }
-    partsEl.append(box);
+// Light each LED according to the level of the pin it is *currently* wired to.
+function updateLeds() {
+  if (!sim) return;
+  for (const led of sim.leds) {
+    const on = led.port !== null && sim.ports[led.port].pinState(led.bit) === PinState.High;
+    led.el.classList.toggle("on", on);
   }
-  diagWarnEl.textContent = cfg.warnings.join(" / ");
-  return { leds, oleds };
 }
+
+// Re-resolve the wiring and apply it to the running program (no rebuild needed).
+function refreshSim() {
+  if (!sim || !currentDiagram) return;
+  const cfg = resolveDiagram(currentDiagram);
+  const byId = new Map(cfg.items.map((it) => [it.id, it]));
+
+  for (const led of sim.leds) {
+    const it = byId.get(led.id);
+    led.port = it && it.pin ? it.port : null;
+    led.bit = it ? it.bit : 0;
+  }
+
+  // An SSD1306 answers on the I2C bus only while SDA/SCL are wired to A4/A5.
+  sim.bus.devices.clear();
+  for (const o of sim.oleds) {
+    const it = byId.get(o.id);
+    o.attach = Boolean(it && it.attach);
+    if (it) o.address = it.address;
+    if (o.attach) sim.bus.attach(o.address, o.dev);
+    o.cap.textContent =
+      `${o.id} (0x${o.address.toString(16).toUpperCase()})${o.attach ? "" : " 未接続"}`;
+  }
+
+  updateLeds();
+  diagWarnEl.textContent = [...cfg.warnings, ...sim.notes].join(" / ");
+}
+
+// Schematic editor: every wire change is applied to the running program at once.
+const wiring = createWiring($("wiring"), (diagram) => {
+  currentDiagram = diagram;
+  refreshSim();
+});
 
 function runHex(hexText, label, diagram, notes = []) {
   const myRun = ++runId;
 
-  const cfg = resolveDiagram(diagram);
-  cfg.warnings.push(...notes);
-  const view = buildParts(cfg);
+  // Work on a copy: the wiring editor changes it while the program runs.
+  currentDiagram = structuredClone(diagram);
+  wiring.setDiagram(currentDiagram);
+
+  // LEDs live inside the schematic; every SSD1306 gets its own display canvas.
+  partsEl.replaceChildren();
+  const leds = [];
+  const oleds = [];
+  for (const part of currentDiagram.parts) {
+    if (part.type === "led") {
+      const el = wiring.ledEl(part.id);
+      if (el) leds.push({ id: part.id, el, port: null, bit: 0 });
+    } else if (part.type === "ssd1306") {
+      const box = document.createElement("div");
+      box.className = "part";
+      const canvas = document.createElement("canvas");
+      canvas.className = "oled";
+      canvas.width = 128;
+      canvas.height = 64;
+      const cap = document.createElement("div");
+      cap.className = "cap";
+      box.append(canvas, cap);
+      partsEl.append(box);
+      oleds.push({ id: part.id, dev: new SSD1306(canvas), cap, address: 0x3c, attach: false });
+    }
+  }
 
   const cpu = new CPU(parseHex(hexText));
   // Timer0 is required: Arduino's delay() and millis() depend on it.
   new AVRTimer(cpu, timer0Config);
 
-  // GPIO ports: each LED follows the level of the pin its anode is wired to.
+  // GPIO ports: any pin change refreshes the LEDs.
   const ports = {
     B: new AVRIOPort(cpu, portBConfig),
     C: new AVRIOPort(cpu, portCConfig),
     D: new AVRIOPort(cpu, portDConfig),
   };
-  for (const led of view.leds) {
-    if (!led.port) continue;             // anode not wired to any pin: stays off
-    const port = ports[led.port];
-    port.addListener(() => {
-      led.el.classList.toggle("on", port.pinState(led.bit) === PinState.High);
-    });
-  }
+  for (const port of Object.values(ports)) port.addListener(updateLeds);
 
   // Serial: bytes sent by the sketch are decoded as UTF-8 and shown in the monitor.
   resetSerial();
@@ -462,12 +514,12 @@ function runHex(hexText, label, diagram, notes = []) {
   const rx = { usart, queue: [], stuckSince: 0 };
   active = rx;
 
-  // I2C: an SSD1306 answers only when its SDA/SCL are wired to A4/A5.
+  // I2C bus; devices are attached by refreshSim() according to the wiring.
   const twi = new AVRTWI(cpu, twiConfig, CPU_HZ);
   const bus = new I2CBus(twi);
-  for (const o of view.oleds) {
-    if (o.attach) bus.attach(o.address, o.dev);
-  }
+
+  sim = { ports, bus, leds, oleds, notes };
+  refreshSim();
 
   let last = performance.now();
   function frame(now) {
@@ -483,7 +535,7 @@ function runHex(hexText, label, diagram, notes = []) {
     }
     pumpRx(rx);
     flushSerial();
-    for (const o of view.oleds) o.dev.render();
+    for (const o of oleds) o.dev.render();
     simEl.textContent = `実行中: ${label} - シミュレーション時間 ${(cpu.cycles / CPU_HZ).toFixed(1)} 秒`;
     requestAnimationFrame(frame);
   }
