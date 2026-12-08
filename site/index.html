@@ -188,7 +188,9 @@ function gh(path, opts = {}, anon = false) {
   };
   const token = getToken();
   if (token && !anon) headers.Authorization = `Bearer ${token}`;
-  return fetch(API + path, { ...opts, headers });
+  // no-store: the same URL is requested with different Accept headers (raw vs JSON),
+  // so the browser must not reuse an earlier response of the other kind.
+  return fetch(API + path, { ...opts, headers, cache: "no-store" });
 }
 
 async function apiError(res) {
