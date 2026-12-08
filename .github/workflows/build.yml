@@ -1,12 +1,8 @@
-name: Build sketches
+name: Build sketches & deploy Pages
 
 on:
   push:
-    paths:
-      - "sketches/**"
-      - "site/**"
-      - "boards.json"
-      - ".github/workflows/build.yml"
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -14,113 +10,89 @@ permissions:
   pages: write
   id-token: write
 
-# Only one deployment at a time; newer pushes replace older runs.
 concurrency:
   group: pages
   cancel-in-progress: true
 
 jobs:
-  # Step 1: find every sketches/*/sketch.json and turn it into a build matrix.
-  discover:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.scan.outputs.matrix }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Scan sketches
-        id: scan
-        run: |
-          items="[]"
-          for f in sketches/*/sketch.json; do
-            dir=$(dirname "$f")
-            name=$(basename "$dir")
-            fqbn=$(jq -r '.fqbn' "$f")
-            items=$(jq -c \
-              --arg name "$name" --arg dir "$dir" --arg fqbn "$fqbn" \
-              '. + [{name: $name, dir: $dir, fqbn: $fqbn}]' <<< "$items")
-          done
-          echo "matrix=$items" >> "$GITHUB_OUTPUT"
-          echo "Found sketches: $items"
-
-  # Step 2: build each sketch in parallel.
   build:
-    needs: discover
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJson(needs.discover.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: arduino/setup-arduino-cli@v2
+      - name: Setup Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
 
-      # Look up the core and extra index URLs for this board family in boards.json.
-      - name: Resolve core
-        id: core
-        env:
-          FQBN: ${{ matrix.fqbn }}
+      - name: Install cores
         run: |
-          platform=$(echo "$FQBN" | cut -d: -f1,2)
-          core=$(jq -r --arg p "$platform" '.[$p].core // empty' boards.json)
-          urls=$(jq -r --arg p "$platform" '.[$p].urls // [] | join(",")' boards.json)
-          if [ -z "$core" ]; then
-            echo "No entry for '$platform' in boards.json" >&2
-            exit 1
-          fi
-          echo "platform=${platform//:/-}" >> "$GITHUB_OUTPUT"
-          echo "core=$core" >> "$GITHUB_OUTPUT"
-          echo "urls=$urls" >> "$GITHUB_OUTPUT"
+          set -e
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr
 
-      # Cache downloaded cores (the ESP32 core is large).
-      - uses: actions/cache@v4
-        with:
-          path: ~/.arduino15
-          key: arduino15-${{ steps.core.outputs.platform }}-${{ hashFiles('boards.json') }}
-
-      - name: Install core
-        env:
-          CORE: ${{ steps.core.outputs.core }}
-          URLS: ${{ steps.core.outputs.urls }}
-        run: |
-          if [ -n "$URLS" ]; then
-            arduino-cli core update-index --additional-urls "$URLS"
-            arduino-cli core install "$CORE" --additional-urls "$URLS"
-          else
-            arduino-cli core update-index
-            arduino-cli core install "$CORE"
+          if [ -f boards.json ]; then
+            for url in $(jq -r '..|.urls? // empty | .[]' boards.json 2>/dev/null || true); do
+              arduino-cli core update-index --additional-urls "$url" || true
+            done
+            for core in $(jq -r '.[].core' boards.json 2>/dev/null || true); do
+              [ "$core" = "arduino:avr" ] && continue
+              arduino-cli core install "$core" || true
+            done
           fi
 
-      - name: Compile
-        env:
-          FQBN: ${{ matrix.fqbn }}
-          DIR: ${{ matrix.dir }}
-          NAME: ${{ matrix.name }}
+      - name: Install libraries
         run: |
-          arduino-cli compile --fqbn "$FQBN" --output-dir "build/$NAME" "$DIR"
+          set -e
+          if [ -f libraries.txt ]; then
+            tr -d '\r' < libraries.txt | sed '/^\s*#/d;/^\s*$/d' | while read -r lib; do
+              echo "Installing library: $lib"
+              arduino-cli lib install "$lib"
+            done
+          fi
 
-      # Collect only the useful outputs and write a small meta.json.
-      - name: Collect outputs
-        env:
-          FQBN: ${{ matrix.fqbn }}
-          NAME: ${{ matrix.name }}
+      - name: Compile sketches
         run: |
-          mkdir -p "dist/$NAME"
-          find "build/$NAME" -maxdepth 1 -type f \
-            \( -name '*.hex' -o -name '*.elf' -o -name '*.bin' -o -name '*.uf2' \) \
-            -exec cp {} "dist/$NAME/" \;
-          files=$(cd "dist/$NAME" && ls | jq -R . | jq -sc .)
-          jq -n --arg name "$NAME" --arg fqbn "$FQBN" --argjson files "$files" \
-            '{name: $name, fqbn: $fqbn, files: $files}' > "dist/$NAME/meta.json"
+          set -e
+          mkdir -p dist
+          cp -a site/. dist/
 
-      - uses: actions/upload-artifact@v4
+          for dir in sketches/*/; do
+            [ -d "$dir" ] || continue
+            name=$(basename "$dir")
+            ino="$dir${name}.ino"
+            [ -f "$ino" ] || { echo "skip $name (no ${name}.ino)"; continue; }
+
+            fqbn="arduino:avr:uno"
+            if [ -f "$dir/sketch.json" ]; then
+              fqbn=$(jq -r '.fqbn // "arduino:avr:uno"' "$dir/sketch.json")
+            fi
+
+            echo "==== Building $name ($fqbn) ===="
+            outdir=$(mktemp -d)
+            arduino-cli compile \
+              --fqbn "$fqbn" \
+              --output-dir "$outdir" \
+              --warnings none \
+              "$dir"
+
+            hex=$(find "$outdir" -name "*.hex" | head -1)
+            if [ -z "$hex" ]; then
+              echo "ERROR: no hex produced for $name"
+              exit 1
+            fi
+
+            mkdir -p "dist/$name"
+            cp "$hex" "dist/$name/${name}.ino.hex"
+            echo "-> dist/$name/${name}.ino.hex"
+          done
+
+          echo "==== dist tree ===="
+          find dist -type f | sort
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
-          name: build-${{ matrix.name }}
           path: dist
-          if-no-files-found: error
 
-  # Step 3: merge all outputs, add the static site, write index.json, publish to GitHub Pages.
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -128,33 +100,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      # Checkout is needed so that site/ is available to copy into the published folder.
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: build-*
-          path: dist
-          merge-multiple: true
-
-      # Copy the static simulator page (site/index.html etc.) next to the built sketches.
-      - name: Copy site files
-        run: |
-          if [ -d site ]; then
-            cp -r site/. dist/
-          fi
-
-      - name: Write index.json
-        run: |
-          jq -s '.' dist/*/meta.json > dist/index.json
-          touch dist/.nojekyll
-          cat dist/index.json
-
-      - uses: actions/configure-pages@v5
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
-
-      - id: deployment
+      - name: Deploy to GitHub Pages
+        id: deployment
         uses: actions/deploy-pages@v4
