@@ -9,6 +9,9 @@
     --bg: #f4f5f7;
     --fg: #1f2328;
     --muted: #656d76;
+    --panel: #ffffff;
+    --line: #d0d7de;
+    --accent: #1b6b5a;
     --board: #1b6b5a;
     --board-edge: #134d41;
     --led-off: #5a2a2a;
@@ -20,34 +23,76 @@
       --bg: #12151a;
       --fg: #e6e8eb;
       --muted: #9aa3ad;
-      --board: #1b6b5a;
+      --panel: #1a1f26;
+      --line: #30363d;
       --board-edge: #0e3d33;
       --led-off: #4a2323;
     }
   }
-  html, body { height: 100%; }
   body {
     margin: 0;
+    padding: 1rem;
     background: var(--bg);
     color: var(--fg);
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-    display: flex;
-    align-items: center;
-    justify-content: center;
   }
-  main { width: min(92vw, 420px); text-align: center; }
-  h1 { font-size: 1.2rem; margin: 0 0 0.25rem; }
-  #status { color: var(--muted); font-size: 0.85rem; min-height: 1.4em; margin: 0 0 1rem; }
-  svg { width: 100%; height: auto; }
+  main { width: min(100%, 720px); margin: 0 auto; }
+  h1 { font-size: 1.2rem; margin: 0 0 0.25rem; text-align: center; }
+  .muted { color: var(--muted); font-size: 0.85rem; }
+  #sim { text-align: center; margin: 0 0 0.5rem; }
+  svg { display: block; width: min(100%, 320px); height: auto; margin: 0 auto 1rem; }
   #led { fill: var(--led-off); stroke: #00000055; stroke-width: 1.5; transition: fill 0.03s; }
   #led.on { fill: var(--led-on); filter: drop-shadow(0 0 10px var(--led-glow)); }
   .label { fill: #ffffffcc; font-size: 9px; font-family: ui-monospace, monospace; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 0.75rem;
+  }
+  .row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.5rem; }
+  label { font-size: 0.9rem; }
+  input[type="text"], input[type="password"] {
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+  }
+  button {
+    padding: 0.4rem 0.9rem;
+    border: 0;
+    border-radius: 6px;
+    background: var(--accent);
+    color: #fff;
+    font: inherit;
+    cursor: pointer;
+  }
+  button.sub { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  textarea {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 16rem;
+    padding: 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--fg);
+    font: 0.85rem/1.4 ui-monospace, "Cascadia Mono", Menlo, monospace;
+    tab-size: 2;
+  }
+  #status { min-height: 1.4em; margin: 0.25rem 0 0.5rem; }
+  details { margin-top: 0.75rem; }
+  summary { cursor: pointer; font-size: 0.9rem; }
+  a { color: var(--accent); }
 </style>
 </head>
 <body>
 <main>
   <h1>vmTest</h1>
-  <p id="status">Loading...</p>
+  <p id="sim" class="muted">Loading...</p>
 
   <!-- A simple board with one LED wired to Arduino pin 13 (PORTB bit 5) -->
   <svg viewBox="0 0 200 120" role="img" aria-label="LED on pin 13">
@@ -55,6 +100,27 @@
     <circle id="led" cx="100" cy="52" r="18"/>
     <text class="label" x="100" y="90" text-anchor="middle">D13 (PB5)</text>
   </svg>
+
+  <section class="panel">
+    <div class="row">
+      <label>スケッチ名
+        <input id="name" type="text" value="blink" maxlength="40" spellcheck="false" autocomplete="off">
+      </label>
+      <button id="save">Save &amp; Build</button>
+    </div>
+    <p id="status" class="muted"></p>
+    <textarea id="code" spellcheck="false" aria-label="Arduino sketch source"></textarea>
+
+    <details id="tokenBox">
+      <summary>GitHub トークン</summary>
+      <div class="row" style="margin-top:0.5rem">
+        <input id="token" type="password" placeholder="github_pat_..." autocomplete="off" spellcheck="false">
+        <button id="tokenSave" class="sub">保存</button>
+        <button id="tokenClear" class="sub">削除</button>
+      </div>
+      <p class="muted">このブラウザの中にだけ保存されます。リポジトリには書き込まれません。</p>
+    </details>
+  </section>
 </main>
 
 <script type="module">
@@ -64,13 +130,132 @@ import {
   AVRIOPort, portBConfig, PinState
 } from "https://cdn.jsdelivr.net/npm/avr8js@0.20.0/+esm";
 
-const CPU_HZ = 16_000_000;               // Arduino Uno clock
-const FLASH_BYTES = 0x8000;              // ATmega328P: 32 KB flash
-const HEX_URL = "blink/blink.ino.hex";   // Built by GitHub Actions, same origin
-const LED_PORT_BIT = 5;                  // Arduino D13 = PORTB bit 5
+// ---- Configuration ---------------------------------------------------------
+const OWNER = "chrmlinux";
+const REPO = "vmTest";
+const BRANCH = "main";
+const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
+const TOKEN_KEY = "vmTest.token";
+const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;   // valid Arduino sketch folder name
 
-const statusEl = document.getElementById("status");
-const ledEl = document.getElementById("led");
+const CPU_HZ = 16_000_000;                    // Arduino Uno clock
+const FLASH_BYTES = 0x8000;                   // ATmega328P: 32 KB flash
+const LED_PORT_BIT = 5;                       // Arduino D13 = PORTB bit 5
+
+// ---- DOM -------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+const simEl = $("sim");
+const ledEl = $("led");
+const statusEl = $("status");
+const nameEl = $("name");
+const codeEl = $("code");
+const saveBtn = $("save");
+const tokenEl = $("token");
+const tokenBox = $("tokenBox");
+
+// ---- Token storage (browser only) ------------------------------------------
+function getToken() {
+  try { return localStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; }
+}
+function setToken(value) {
+  try {
+    if (value) localStorage.setItem(TOKEN_KEY, value);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch { /* storage may be unavailable; ignore */ }
+}
+
+// ---- Status line -----------------------------------------------------------
+function setStatus(text, href) {
+  statusEl.textContent = text;
+  if (href) {
+    statusEl.append(" ");
+    const a = document.createElement("a");
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = "ログを開く";
+    statusEl.append(a);
+  }
+}
+
+// ---- GitHub API helpers ----------------------------------------------------
+// `anon` skips the token (used for public reads at startup).
+function gh(path, opts = {}, anon = false) {
+  const headers = {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    ...(opts.headers || {}),
+  };
+  const token = getToken();
+  if (token && !anon) headers.Authorization = `Bearer ${token}`;
+  return fetch(API + path, { ...opts, headers });
+}
+
+async function apiError(res) {
+  let msg = "";
+  try { msg = (await res.json()).message || ""; } catch { /* no body */ }
+  return new Error(`GitHub ${res.status}${msg ? ": " + msg : ""}`);
+}
+
+function toBase64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+// Create or update a file. Returns the new commit sha, or null when nothing changed.
+// With createOnly, an existing file is left untouched.
+async function putFile(path, text, message, createOnly = false) {
+  let sha;
+  const cur = await gh(`/contents/${path}?ref=${BRANCH}`);
+  if (cur.ok) {
+    if (createOnly) return null;
+    const info = await cur.json();
+    if (info.content.replace(/\s/g, "") === toBase64(text)) return null; // identical
+    sha = info.sha;
+  } else if (cur.status !== 404) {
+    throw await apiError(cur);
+  }
+  const body = { message, content: toBase64(text), branch: BRANCH };
+  if (sha) body.sha = sha;
+  const res = await gh(`/contents/${path}`, { method: "PUT", body: JSON.stringify(body) });
+  if (!res.ok) throw await apiError(res);
+  return (await res.json()).commit.sha;
+}
+
+async function fetchSource(name, anon) {
+  const res = await gh(
+    `/contents/sketches/${name}/${name}.ino?ref=${BRANCH}`,
+    { headers: { Accept: "application/vnd.github.raw+json" } },
+    anon
+  );
+  if (!res.ok) throw await apiError(res);
+  return res.text();
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Poll until the workflow run for this commit has finished (about 5 minutes max).
+async function waitForRun(sha) {
+  for (let i = 0; i < 60; i++) {
+    await sleep(5000);
+    const res = await gh(`/actions/runs?head_sha=${sha}&per_page=5`);
+    if (!res.ok) throw await apiError(res);
+    const runs = (await res.json()).workflow_runs;
+    if (runs.length) {
+      const run = runs[0];
+      if (run.status === "completed") return run;
+      setStatus(`ビルド中... (${(i + 1) * 5} 秒)`, run.html_url);
+    } else {
+      setStatus(`ビルドの開始を待っています... (${(i + 1) * 5} 秒)`);
+    }
+  }
+  throw new Error("ビルドの完了を待つ間にタイムアウトしました");
+}
+
+// ---- Simulator -------------------------------------------------------------
+let runId = 0;   // bumped on every (re)start so older loops stop themselves
 
 // Parse an Intel HEX text into a flash image (16-bit words, little endian).
 function parseHex(text) {
@@ -91,12 +276,11 @@ function parseHex(text) {
   return new Uint16Array(bytes.buffer);
 }
 
-async function start() {
-  const res = await fetch(HEX_URL);
-  if (!res.ok) throw new Error(`HTTP ${res.status} while loading ${HEX_URL}`);
-  const program = parseHex(await res.text());
+function runHex(hexText, label) {
+  const myRun = ++runId;
+  ledEl.classList.remove("on");
 
-  const cpu = new CPU(program);
+  const cpu = new CPU(parseHex(hexText));
   // Timer0 is required: Arduino's delay() and millis() depend on it.
   new AVRTimer(cpu, timer0Config);
   const portB = new AVRIOPort(cpu, portBConfig);
@@ -108,6 +292,7 @@ async function start() {
 
   let last = performance.now();
   function frame(now) {
+    if (myRun !== runId) return;         // a newer program replaced this one
     // Clamp the step so a sleeping tab does not cause a huge catch-up burst.
     const dtMs = Math.min(now - last, 100);
     last = now;
@@ -117,18 +302,110 @@ async function start() {
       avrInstruction(cpu);
       cpu.tick();
     }
-
-    statusEl.textContent =
-      `Running ${HEX_URL} - simulated ${(cpu.cycles / CPU_HZ).toFixed(1)} s`;
+    simEl.textContent = `実行中: ${label} - シミュレーション時間 ${(cpu.cycles / CPU_HZ).toFixed(1)} 秒`;
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 }
 
-start().catch((err) => {
-  statusEl.textContent = `Error: ${err.message}`;
-  console.error(err);
+// Load the built hex for a sketch. The query string avoids stale CDN caches;
+// retry a few times because Pages can lag slightly behind the deploy.
+async function loadHex(name, retries = 6) {
+  const url = `${name}/${name}.ino.hex`;
+  for (let i = 0; i <= retries; i++) {
+    const res = await fetch(`${url}?t=${Date.now()}`);
+    if (res.ok) {
+      runHex(await res.text(), url);
+      return;
+    }
+    if (i === retries) throw new Error(`${url} を読み込めませんでした (HTTP ${res.status})`);
+    await sleep(5000);
+  }
+}
+
+// ---- Save & Build ----------------------------------------------------------
+let busy = false;
+
+async function saveAndBuild() {
+  if (busy) return;
+  const name = nameEl.value.trim();
+  if (!NAME_RE.test(name)) {
+    setStatus("スケッチ名は英数字と _ だけで、数字から始めないでください。");
+    return;
+  }
+  if (!getToken()) {
+    tokenBox.open = true;
+    setStatus("先に GitHub トークンを入力して「保存」を押してください。");
+    return;
+  }
+
+  busy = true;
+  saveBtn.disabled = true;
+  try {
+    setStatus("GitHub に保存しています...");
+    const msg = `Update sketch ${name} from web editor`;
+    // The .ino goes first; sketch.json (Uno) is only created for new sketches.
+    const inoSha = await putFile(`sketches/${name}/${name}.ino`, codeEl.value, msg);
+    const jsonSha = await putFile(
+      `sketches/${name}/sketch.json`,
+      '{"fqbn": "arduino:avr:uno"}\n',
+      `Add sketch.json for ${name}`,
+      true
+    );
+    const lastSha = jsonSha || inoSha;
+
+    if (!lastSha) {
+      setStatus("変更はありません。最新のビルドを読み込みます...");
+      await loadHex(name);
+      setStatus("読み込みました。");
+      return;
+    }
+
+    const run = await waitForRun(lastSha);
+    if (run.conclusion !== "success") {
+      setStatus(`ビルドに失敗しました (${run.conclusion})。`, run.html_url);
+      return;
+    }
+    setStatus("ビルド完了。読み込んでいます...");
+    await loadHex(name);
+    setStatus("完了しました。");
+  } catch (err) {
+    setStatus(`エラー: ${err.message}`);
+    console.error(err);
+  } finally {
+    busy = false;
+    saveBtn.disabled = false;
+  }
+}
+
+// ---- Wiring ----------------------------------------------------------------
+saveBtn.addEventListener("click", saveAndBuild);
+$("tokenSave").addEventListener("click", () => {
+  setToken(tokenEl.value.trim());
+  tokenEl.value = "";
+  setStatus("トークンを保存しました。");
 });
+$("tokenClear").addEventListener("click", () => {
+  setToken("");
+  tokenEl.value = "";
+  setStatus("トークンを削除しました。");
+});
+
+if (!getToken()) tokenBox.open = true;
+
+// Startup: show the current blink source and run its latest build.
+(async () => {
+  try {
+    codeEl.value = await fetchSource("blink", true);
+  } catch (err) {
+    codeEl.value = "// ソースを読み込めませんでした: " + err.message;
+  }
+  try {
+    await loadHex("blink", 0);
+  } catch (err) {
+    simEl.textContent = `エラー: ${err.message}`;
+  }
+})();
 </script>
 </body>
 </html>
