@@ -44,7 +44,7 @@ void setup() {
   xTop = 256;
   xBot = - (int16_t)wBot;
 
-  Serial.println(F("dual SSD1306 virtual 256px"));
+  Serial.println(F("dual SSD1306 virtual 256px 2nd"));
 }
 
 // panelOffset: 0 = left (0x3C), 128 = right (0x3D)
