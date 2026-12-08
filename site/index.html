@@ -40,10 +40,36 @@
   h1 { font-size: 1.2rem; margin: 0 0 0.25rem; text-align: center; }
   .muted { color: var(--muted); font-size: 0.85rem; }
   #sim { text-align: center; margin: 0 0 0.5rem; }
-  svg { display: block; width: min(100%, 320px); height: auto; margin: 0 auto 1rem; }
-  #led { fill: var(--led-off); stroke: #00000055; stroke-width: 1.5; transition: fill 0.03s; }
-  #led.on { fill: var(--led-on); filter: drop-shadow(0 0 10px var(--led-glow)); }
-  .label { fill: #ffffffcc; font-size: 9px; font-family: ui-monospace, monospace; }
+  .parts {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 0 0 0.5rem;
+  }
+  .part { text-align: center; }
+  .part .cap { margin-top: 0.25rem; font-size: 0.8rem; color: var(--muted); }
+  .led {
+    width: 36px;
+    height: 36px;
+    margin: 0 auto;
+    border-radius: 50%;
+    background: var(--led-off);
+    border: 1.5px solid #00000055;
+    transition: background 0.03s;
+  }
+  .led.on { background: var(--on); box-shadow: 0 0 14px var(--on); }
+  .oled {
+    display: block;
+    width: min(100%, 256px);
+    height: auto;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: #000;
+    image-rendering: pixelated;
+  }
+  #diagWarn { text-align: center; margin: 0 0 1rem; min-height: 1.2em; }
   .panel {
     background: var(--panel);
     border: 1px solid var(--line);
@@ -108,26 +134,9 @@
   <h1>vmTest</h1>
   <p id="sim" class="muted">Loading...</p>
 
-  <!-- LED on Arduino pin 13 (PORTB bit 5) -->
-  <svg viewBox="0 0 200 120" role="img" aria-label="LED on pin 13">
-    <rect x="6" y="6" width="188" height="108" rx="10" fill="var(--board)" stroke="var(--board-edge)" stroke-width="3"/>
-    <circle id="led" cx="100" cy="52" r="18"/>
-    <text class="label" x="100" y="90" text-anchor="middle">D13 (PB5)</text>
-  </svg>
-
-  <!-- Two SSD1306 128x64 OLEDs (I2C 0x3C / 0x3D), spaced a few dots apart -->
-  <div style="display:flex;justify-content:center;align-items:flex-start;gap:12px;margin:0 0 1rem;flex-wrap:wrap">
-    <div style="text-align:center">
-      <canvas id="oled0" width="128" height="64"
-        style="image-rendering:pixelated;width:min(100%,256px);height:auto;border:1px solid var(--line);border-radius:6px;background:#000;display:block"></canvas>
-      <div class="muted" style="font-size:0.8rem;margin-top:0.25rem">0x3C</div>
-    </div>
-    <div style="text-align:center">
-      <canvas id="oled1" width="128" height="64"
-        style="image-rendering:pixelated;width:min(100%,256px);height:auto;border:1px solid var(--line);border-radius:6px;background:#000;display:block"></canvas>
-      <div class="muted" style="font-size:0.8rem;margin-top:0.25rem">0x3D</div>
-    </div>
-  </div>
+  <!-- Parts (LEDs, OLEDs) are generated from the wiring in diagram.json -->
+  <div id="parts" class="parts"></div>
+  <p id="diagWarn" class="muted"></p>
 
   <section class="panel mb">
     <div class="row">
@@ -167,11 +176,12 @@
 // Pin the library version so the page does not change under us.
 import {
   CPU, avrInstruction, AVRTimer, timer0Config,
-  AVRIOPort, portBConfig, PinState,
+  AVRIOPort, portBConfig, portCConfig, portDConfig, PinState,
   AVRUSART, usart0Config,
   AVRTWI, twiConfig
 } from "https://cdn.jsdelivr.net/npm/avr8js@0.20.0/+esm";
 import { SSD1306, I2CBus } from "./ssd1306.js";
+import { DEFAULT_DIAGRAM, parseDiagram, resolveDiagram } from "./diagram.js";
 
 // ---- Configuration ---------------------------------------------------------
 const OWNER = "chrmlinux";
@@ -183,12 +193,10 @@ const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;   // valid Arduino sketch folder nam
 
 const CPU_HZ = 16_000_000;                    // Arduino Uno clock
 const FLASH_BYTES = 0x8000;                   // ATmega328P: 32 KB flash
-const LED_PORT_BIT = 5;                       // Arduino D13 = PORTB bit 5
 
 // ---- DOM -------------------------------------------------------------------
 const $ = (id) => document.getElementById(id);
 const simEl = $("sim");
-const ledEl = $("led");
 const statusEl = $("status");
 const nameEl = $("name");
 const codeEl = $("code");
@@ -197,8 +205,8 @@ const tokenEl = $("token");
 const tokenBox = $("tokenBox");
 const serialEl = $("serial");
 const serialInEl = $("serialIn");
-const oled0El = $("oled0");
-const oled1El = $("oled1");
+const partsEl = $("parts");
+const diagWarnEl = $("diagWarn");
 
 // ---- Token storage (browser only) ------------------------------------------
 function getToken() {
@@ -384,14 +392,65 @@ function parseHex(text) {
   return new Uint16Array(bytes.buffer);
 }
 
-function runHex(hexText, label) {
+// Build the parts view (LEDs, OLEDs) from a resolved diagram.
+// Returns the handles the run loop needs.
+function buildParts(cfg) {
+  partsEl.replaceChildren();
+  const leds = [];
+  const oleds = [];
+
+  for (const item of cfg.items) {
+    const box = document.createElement("div");
+    box.className = "part";
+    const cap = document.createElement("div");
+    cap.className = "cap";
+
+    if (item.type === "led") {
+      const el = document.createElement("div");
+      el.className = "led";
+      el.style.setProperty("--on", item.color);
+      cap.textContent = item.pin ? `${item.id} (${item.pin})` : item.id;
+      box.append(el, cap);
+      leds.push({ el, port: item.port, bit: item.bit });
+    } else {
+      const canvas = document.createElement("canvas");
+      canvas.className = "oled";
+      canvas.width = 128;
+      canvas.height = 64;
+      cap.textContent = `${item.id} (0x${item.address.toString(16).toUpperCase()})`;
+      box.append(canvas, cap);
+      oleds.push({ dev: new SSD1306(canvas), address: item.address, attach: item.attach });
+    }
+    partsEl.append(box);
+  }
+  diagWarnEl.textContent = cfg.warnings.join(" / ");
+  return { leds, oleds };
+}
+
+function runHex(hexText, label, diagram, notes = []) {
   const myRun = ++runId;
-  ledEl.classList.remove("on");
+
+  const cfg = resolveDiagram(diagram);
+  cfg.warnings.push(...notes);
+  const view = buildParts(cfg);
 
   const cpu = new CPU(parseHex(hexText));
   // Timer0 is required: Arduino's delay() and millis() depend on it.
   new AVRTimer(cpu, timer0Config);
-  const portB = new AVRIOPort(cpu, portBConfig);
+
+  // GPIO ports: each LED follows the level of the pin its anode is wired to.
+  const ports = {
+    B: new AVRIOPort(cpu, portBConfig),
+    C: new AVRIOPort(cpu, portCConfig),
+    D: new AVRIOPort(cpu, portDConfig),
+  };
+  for (const led of view.leds) {
+    if (!led.port) continue;             // anode not wired to any pin: stays off
+    const port = ports[led.port];
+    port.addListener(() => {
+      led.el.classList.toggle("on", port.pinState(led.bit) === PinState.High);
+    });
+  }
 
   // Serial: bytes sent by the sketch are decoded as UTF-8 and shown in the monitor.
   resetSerial();
@@ -403,18 +462,12 @@ function runHex(hexText, label) {
   const rx = { usart, queue: [], stuckSince: 0 };
   active = rx;
 
-  // I2C: two 128x64 SSD1306 panels at 0x3C and 0x3D.
+  // I2C: an SSD1306 answers only when its SDA/SCL are wired to A4/A5.
   const twi = new AVRTWI(cpu, twiConfig, CPU_HZ);
   const bus = new I2CBus(twi);
-  const oled0 = new SSD1306(oled0El);
-  const oled1 = new SSD1306(oled1El);
-  bus.attach(0x3c, oled0);
-  bus.attach(0x3d, oled1);
-
-  // Update the LED whenever PORTB changes.
-  portB.addListener(() => {
-    ledEl.classList.toggle("on", portB.pinState(LED_PORT_BIT) === PinState.High);
-  });
+  for (const o of view.oleds) {
+    if (o.attach) bus.attach(o.address, o.dev);
+  }
 
   let last = performance.now();
   function frame(now) {
@@ -430,12 +483,25 @@ function runHex(hexText, label) {
     }
     pumpRx(rx);
     flushSerial();
-    oled0.render();
-    oled1.render();
+    for (const o of view.oleds) o.dev.render();
     simEl.textContent = `実行中: ${label} - シミュレーション時間 ${(cpu.cycles / CPU_HZ).toFixed(1)} 秒`;
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+}
+
+// Load the sketch's wiring. A missing diagram.json means "use the default wiring".
+async function loadDiagram(name) {
+  try {
+    const res = await fetch(`${name}/diagram.json?t=${Date.now()}`);
+    if (!res.ok) return { diagram: DEFAULT_DIAGRAM, notes: [] };
+    return { diagram: parseDiagram(await res.text()), notes: [] };
+  } catch (err) {
+    return {
+      diagram: DEFAULT_DIAGRAM,
+      notes: [`diagram.json を読めませんでした (${err.message})。標準の配線を使います`],
+    };
+  }
 }
 
 // Load the built hex for a sketch. The query string avoids stale CDN caches;
@@ -445,7 +511,9 @@ async function loadHex(name, retries = 6) {
   for (let i = 0; i <= retries; i++) {
     const res = await fetch(`${url}?t=${Date.now()}`);
     if (res.ok) {
-      runHex(await res.text(), url);
+      const hexText = await res.text();
+      const { diagram, notes } = await loadDiagram(name);
+      runHex(hexText, url, diagram, notes);
       return;
     }
     if (i === retries) throw new Error(`${url} を読み込めませんでした (HTTP ${res.status})`);

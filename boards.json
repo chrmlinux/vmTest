@@ -3,12 +3,6 @@
     "core": "arduino:avr",
     "urls": []
   },
-  "rp2040:rp2040": {
-    "core": "rp2040:rp2040",
-    "urls": [
-      "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"
-    ]
-  },
   "esp32:esp32": {
     "core": "esp32:esp32",
     "urls": [

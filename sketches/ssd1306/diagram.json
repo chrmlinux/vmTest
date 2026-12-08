@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "parts": [
+    { "id": "uno", "type": "uno" },
+    { "id": "oled1", "type": "ssd1306", "attrs": { "address": "0x3C" } },
+    { "id": "oled2", "type": "ssd1306", "attrs": { "address": "0x3D" } }
+  ],
+  "connections": [
+    ["uno:A4", "oled1:SDA"],
+    ["uno:A5", "oled1:SCL"],
+    ["uno:5V", "oled1:VCC"],
+    ["uno:GND", "oled1:GND"],
+    ["uno:A4", "oled2:SDA"],
+    ["uno:A5", "oled2:SCL"],
+    ["uno:5V", "oled2:VCC"],
+    ["uno:GND", "oled2:GND"]
+  ]
+}
