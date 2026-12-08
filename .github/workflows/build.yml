@@ -1,160 +1,532 @@
-name: Build sketches
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vmTest - AVR simulator</title>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --fg: #1f2328;
+    --muted: #656d76;
+    --panel: #ffffff;
+    --line: #d0d7de;
+    --accent: #1b6b5a;
+    --board: #1b6b5a;
+    --board-edge: #134d41;
+    --led-off: #5a2a2a;
+    --led-on: #ff4d4d;
+    --led-glow: rgba(255, 77, 77, 0.55);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151a;
+      --fg: #e6e8eb;
+      --muted: #9aa3ad;
+      --panel: #1a1f26;
+      --line: #30363d;
+      --board-edge: #0e3d33;
+      --led-off: #4a2323;
+    }
+  }
+  body {
+    margin: 0;
+    padding: 1rem;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { width: min(100%, 720px); margin: 0 auto; }
+  h1 { font-size: 1.2rem; margin: 0 0 0.25rem; text-align: center; }
+  .muted { color: var(--muted); font-size: 0.85rem; }
+  #sim { text-align: center; margin: 0 0 0.5rem; }
+  svg { display: block; width: min(100%, 320px); height: auto; margin: 0 auto 1rem; }
+  #led { fill: var(--led-off); stroke: #00000055; stroke-width: 1.5; transition: fill 0.03s; }
+  #led.on { fill: var(--led-on); filter: drop-shadow(0 0 10px var(--led-glow)); }
+  .label { fill: #ffffffcc; font-size: 9px; font-family: ui-monospace, monospace; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 0.75rem;
+  }
+  .row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.5rem; }
+  label { font-size: 0.9rem; }
+  input[type="text"], input[type="password"] {
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+  }
+  button {
+    padding: 0.4rem 0.9rem;
+    border: 0;
+    border-radius: 6px;
+    background: var(--accent);
+    color: #fff;
+    font: inherit;
+    cursor: pointer;
+  }
+  button.sub { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  textarea {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 16rem;
+    padding: 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--fg);
+    font: 0.85rem/1.4 ui-monospace, "Cascadia Mono", Menlo, monospace;
+    tab-size: 2;
+  }
+  #status { min-height: 1.4em; margin: 0.25rem 0 0.5rem; }
+  .mb { margin-bottom: 1rem; }
+  #serial {
+    height: 9rem;
+    margin: 0 0 0.5rem;
+    padding: 0.5rem;
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+    font: 0.85rem/1.4 ui-monospace, "Cascadia Mono", Menlo, monospace;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  #serialIn { flex: 1; min-width: 8rem; }
+  details { margin-top: 0.75rem; }
+  summary { cursor: pointer; font-size: 0.9rem; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>vmTest</h1>
+  <p id="sim" class="muted">Loading...</p>
 
-on:
-  push:
-    paths:
-      - "sketches/**"
-      - "site/**"
-      - "boards.json"
-      - ".github/workflows/build.yml"
-  workflow_dispatch:
+  <!-- A simple board with one LED wired to Arduino pin 13 (PORTB bit 5) -->
+  <svg viewBox="0 0 200 120" role="img" aria-label="LED on pin 13">
+    <rect x="6" y="6" width="188" height="108" rx="10" fill="var(--board)" stroke="var(--board-edge)" stroke-width="3"/>
+    <circle id="led" cx="100" cy="52" r="18"/>
+    <text class="label" x="100" y="90" text-anchor="middle">D13 (PB5)</text>
+  </svg>
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+  <section class="panel mb">
+    <div class="row">
+      <strong>シリアルモニタ</strong>
+      <button id="serialClear" class="sub">Clear</button>
+    </div>
+    <pre id="serial" aria-label="Serial output"></pre>
+    <div class="row">
+      <input id="serialIn" type="text" placeholder="送信する文字 (Enter で送信)" autocomplete="off" spellcheck="false">
+      <button id="serialSend" class="sub">Send</button>
+    </div>
+  </section>
 
-# Only one deployment at a time; newer pushes replace older runs.
-concurrency:
-  group: pages
-  cancel-in-progress: true
+  <section class="panel">
+    <div class="row">
+      <label>スケッチ名
+        <input id="name" type="text" value="blink" maxlength="40" spellcheck="false" autocomplete="off">
+      </label>
+      <button id="save">Save &amp; Build</button>
+    </div>
+    <p id="status" class="muted"></p>
+    <textarea id="code" spellcheck="false" aria-label="Arduino sketch source"></textarea>
 
-jobs:
-  # Step 1: find every sketches/*/sketch.json and turn it into a build matrix.
-  discover:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.scan.outputs.matrix }}
-    steps:
-      - uses: actions/checkout@v4
+    <details id="tokenBox">
+      <summary>GitHub トークン</summary>
+      <div class="row" style="margin-top:0.5rem">
+        <input id="token" type="password" placeholder="github_pat_..." autocomplete="off" spellcheck="false">
+        <button id="tokenSave" class="sub">保存</button>
+        <button id="tokenClear" class="sub">削除</button>
+      </div>
+      <p class="muted">このブラウザの中にだけ保存されます。リポジトリには書き込まれません。</p>
+    </details>
+  </section>
+</main>
 
-      - name: Scan sketches
-        id: scan
-        run: |
-          items="[]"
-          for f in sketches/*/sketch.json; do
-            dir=$(dirname "$f")
-            name=$(basename "$dir")
-            fqbn=$(jq -r '.fqbn' "$f")
-            items=$(jq -c \
-              --arg name "$name" --arg dir "$dir" --arg fqbn "$fqbn" \
-              '. + [{name: $name, dir: $dir, fqbn: $fqbn}]' <<< "$items")
-          done
-          echo "matrix=$items" >> "$GITHUB_OUTPUT"
-          echo "Found sketches: $items"
+<script type="module">
+// Pin the library version so the page does not change under us.
+import {
+  CPU, avrInstruction, AVRTimer, timer0Config,
+  AVRIOPort, portBConfig, PinState,
+  AVRUSART, usart0Config,
+  AVRTWI, twiConfig
+} from "https://cdn.jsdelivr.net/npm/avr8js@0.20.0/+esm";
+import { SSD1306, I2CBus } from "./ssd1306.js";
 
-  # Step 2: build each sketch in parallel.
-  build:
-    needs: discover
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJson(needs.discover.outputs.matrix) }}
-    steps:
-      - uses: actions/checkout@v4
+// ---- Configuration ---------------------------------------------------------
+const OWNER = "chrmlinux";
+const REPO = "vmTest";
+const BRANCH = "main";
+const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
+const TOKEN_KEY = "vmTest.token";
+const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;   // valid Arduino sketch folder name
 
-      - uses: arduino/setup-arduino-cli@v2
+const CPU_HZ = 16_000_000;                    // Arduino Uno clock
+const FLASH_BYTES = 0x8000;                   // ATmega328P: 32 KB flash
+const LED_PORT_BIT = 5;                       // Arduino D13 = PORTB bit 5
 
-      # Look up the core and extra index URLs for this board family in boards.json.
-      - name: Resolve core
-        id: core
-        env:
-          FQBN: ${{ matrix.fqbn }}
-        run: |
-          platform=$(echo "$FQBN" | cut -d: -f1,2)
-          core=$(jq -r --arg p "$platform" '.[$p].core // empty' boards.json)
-          urls=$(jq -r --arg p "$platform" '.[$p].urls // [] | join(",")' boards.json)
-          if [ -z "$core" ]; then
-            echo "No entry for '$platform' in boards.json" >&2
-            exit 1
-          fi
-          echo "platform=${platform//:/-}" >> "$GITHUB_OUTPUT"
-          echo "core=$core" >> "$GITHUB_OUTPUT"
-          echo "urls=$urls" >> "$GITHUB_OUTPUT"
+// ---- DOM -------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+const simEl = $("sim");
+const ledEl = $("led");
+const statusEl = $("status");
+const nameEl = $("name");
+const codeEl = $("code");
+const saveBtn = $("save");
+const tokenEl = $("token");
+const tokenBox = $("tokenBox");
+const serialEl = $("serial");
+const serialInEl = $("serialIn");
+const oledEl = $("oled");
 
-      # Cache downloaded cores (the ESP32 core is large).
-      - uses: actions/cache@v4
-        with:
-          path: ~/.arduino15
-          key: arduino15-${{ steps.core.outputs.platform }}-${{ hashFiles('boards.json') }}
+// ---- Token storage (browser only) ------------------------------------------
+function getToken() {
+  try { return localStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; }
+}
+function setToken(value) {
+  try {
+    if (value) localStorage.setItem(TOKEN_KEY, value);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch { /* storage may be unavailable; ignore */ }
+}
 
-      - name: Install core
-        env:
-          CORE: ${{ steps.core.outputs.core }}
-          URLS: ${{ steps.core.outputs.urls }}
-        run: |
-          if [ -n "$URLS" ]; then
-            arduino-cli core update-index --additional-urls "$URLS"
-            arduino-cli core install "$CORE" --additional-urls "$URLS"
-          else
-            arduino-cli core update-index
-            arduino-cli core install "$CORE"
-          fi
+// ---- Status line -----------------------------------------------------------
+function setStatus(text, href) {
+  statusEl.textContent = text;
+  if (href) {
+    statusEl.append(" ");
+    const a = document.createElement("a");
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = "ログを開く";
+    statusEl.append(a);
+  }
+}
 
-      - name: Compile
-        env:
-          FQBN: ${{ matrix.fqbn }}
-          DIR: ${{ matrix.dir }}
-          NAME: ${{ matrix.name }}
-        run: |
-          arduino-cli compile --fqbn "$FQBN" --output-dir "build/$NAME" "$DIR"
+// ---- GitHub API helpers ----------------------------------------------------
+// `anon` skips the token (used for public reads at startup).
+function gh(path, opts = {}, anon = false) {
+  const headers = {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    ...(opts.headers || {}),
+  };
+  const token = getToken();
+  if (token && !anon) headers.Authorization = `Bearer ${token}`;
+  // no-store: the same URL is requested with different Accept headers (raw vs JSON),
+  // so the browser must not reuse an earlier response of the other kind.
+  return fetch(API + path, { ...opts, headers, cache: "no-store" });
+}
 
-      # Collect only the useful outputs and write a small meta.json.
-      - name: Collect outputs
-        env:
-          FQBN: ${{ matrix.fqbn }}
-          NAME: ${{ matrix.name }}
-        run: |
-          mkdir -p "dist/$NAME"
-          find "build/$NAME" -maxdepth 1 -type f \
-            \( -name '*.hex' -o -name '*.elf' -o -name '*.bin' -o -name '*.uf2' \) \
-            -exec cp {} "dist/$NAME/" \;
-          files=$(cd "dist/$NAME" && ls | jq -R . | jq -sc .)
-          jq -n --arg name "$NAME" --arg fqbn "$FQBN" --argjson files "$files" \
-            '{name: $name, fqbn: $fqbn, files: $files}' > "dist/$NAME/meta.json"
+async function apiError(res) {
+  let msg = "";
+  try { msg = (await res.json()).message || ""; } catch { /* no body */ }
+  return new Error(`GitHub ${res.status}${msg ? ": " + msg : ""}`);
+}
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: build-${{ matrix.name }}
-          path: dist
-          if-no-files-found: error
+function toBase64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
 
-  # Step 3: merge all outputs, add the static site, write index.json, publish to GitHub Pages.
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      # Checkout is needed so that site/ is available to copy into the published folder.
-      - uses: actions/checkout@v4
+// Create or update a file. Returns the new commit sha, or null when nothing changed.
+// With createOnly, an existing file is left untouched.
+async function putFile(path, text, message, createOnly = false) {
+  let sha;
+  const cur = await gh(`/contents/${path}?ref=${BRANCH}`);
+  if (cur.ok) {
+    if (createOnly) return null;
+    const info = await cur.json();
+    if (info.content.replace(/\s/g, "") === toBase64(text)) return null; // identical
+    sha = info.sha;
+  } else if (cur.status !== 404) {
+    throw await apiError(cur);
+  }
+  const body = { message, content: toBase64(text), branch: BRANCH };
+  if (sha) body.sha = sha;
+  const res = await gh(`/contents/${path}`, { method: "PUT", body: JSON.stringify(body) });
+  if (!res.ok) throw await apiError(res);
+  return (await res.json()).commit.sha;
+}
 
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: build-*
-          path: dist
-          merge-multiple: true
+async function fetchSource(name, anon) {
+  const res = await gh(
+    `/contents/sketches/${name}/${name}.ino?ref=${BRANCH}`,
+    { headers: { Accept: "application/vnd.github.raw+json" } },
+    anon
+  );
+  if (!res.ok) throw await apiError(res);
+  return res.text();
+}
 
-      # Copy the static simulator page (site/index.html etc.) next to the built sketches.
-      - name: Copy site files
-        run: |
-          if [ -d site ]; then
-            cp -r site/. dist/
-          fi
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-      - name: Write index.json
-        run: |
-          jq -s '.' dist/*/meta.json > dist/index.json
-          touch dist/.nojekyll
-          cat dist/index.json
+// Poll until the workflow run for this commit has finished (about 5 minutes max).
+async function waitForRun(sha) {
+  for (let i = 0; i < 60; i++) {
+    await sleep(5000);
+    const res = await gh(`/actions/runs?head_sha=${sha}&per_page=5`);
+    if (!res.ok) throw await apiError(res);
+    const runs = (await res.json()).workflow_runs;
+    if (runs.length) {
+      const run = runs[0];
+      if (run.status === "completed") return run;
+      setStatus(`ビルド中... (${(i + 1) * 5} 秒)`, run.html_url);
+    } else {
+      setStatus(`ビルドの開始を待っています... (${(i + 1) * 5} 秒)`);
+    }
+  }
+  throw new Error("ビルドの完了を待つ間にタイムアウトしました");
+}
 
-      - uses: actions/configure-pages@v5
+// ---- Simulator -------------------------------------------------------------
+let runId = 0;   // bumped on every (re)start so older loops stop themselves
+let active = null;   // state of the currently running program (USART + input queue)
 
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
+// ---- Serial monitor --------------------------------------------------------
+const SERIAL_MAX_CHARS = 20000;   // drop the oldest text beyond this
+let serialText = "";
+let serialDirty = false;
 
-      - id: deployment
-        uses: actions/deploy-pages@v4
+function appendSerial(s) {
+  if (!s) return;
+  serialText += s;
+  if (serialText.length > SERIAL_MAX_CHARS) serialText = serialText.slice(-SERIAL_MAX_CHARS);
+  serialDirty = true;
+}
+
+// Update the DOM at most once per frame; keep following the output only
+// while the user has not scrolled up.
+function flushSerial() {
+  if (!serialDirty) return;
+  serialDirty = false;
+  const atBottom = serialEl.scrollTop + serialEl.clientHeight >= serialEl.scrollHeight - 4;
+  serialEl.textContent = serialText;
+  if (atBottom) serialEl.scrollTop = serialEl.scrollHeight;
+}
+
+function resetSerial() {
+  serialText = "";
+  serialDirty = true;
+  flushSerial();
+}
+
+// Feed queued input bytes to the simulated UART, one at a time.
+function pumpRx(rx) {
+  let sent = false;
+  while (rx.queue.length && rx.usart.writeByte(rx.queue[0])) {
+    rx.queue.shift();
+    sent = true;
+  }
+  if (!rx.queue.length || sent) { rx.stuckSince = 0; return; }
+
+  // Nothing could be sent: the sketch probably has not called Serial.begin().
+  const now = performance.now();
+  if (!rx.stuckSince) {
+    rx.stuckSince = now;
+  } else if (now - rx.stuckSince > 1000) {
+    rx.queue.length = 0;
+    rx.stuckSince = 0;
+    appendSerial("[入力を送れませんでした: スケッチが Serial を受信していません]\n");
+  }
+}
+
+function sendSerial() {
+  const text = serialInEl.value;
+  serialInEl.value = "";
+  if (!active) return;
+  // Like the Arduino IDE monitor, append a newline when sending.
+  for (const b of new TextEncoder().encode(text + "\n")) {
+    if (active.queue.length < 512) active.queue.push(b);
+  }
+}
+
+// Parse an Intel HEX text into a flash image (16-bit words, little endian).
+function parseHex(text) {
+  const bytes = new Uint8Array(FLASH_BYTES);
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line.startsWith(":")) continue;
+    const len = parseInt(line.substr(1, 2), 16);
+    const addr = parseInt(line.substr(3, 4), 16);
+    const type = parseInt(line.substr(7, 2), 16);
+    if (type === 1) break;               // End of file record
+    if (type !== 0) continue;            // Only data records are needed for Uno
+    for (let i = 0; i < len; i++) {
+      if (addr + i >= FLASH_BYTES) throw new Error("HEX exceeds flash size");
+      bytes[addr + i] = parseInt(line.substr(9 + i * 2, 2), 16);
+    }
+  }
+  return new Uint16Array(bytes.buffer);
+}
+
+function runHex(hexText, label) {
+  const myRun = ++runId;
+  ledEl.classList.remove("on");
+
+  const cpu = new CPU(parseHex(hexText));
+  // Timer0 is required: Arduino's delay() and millis() depend on it.
+  new AVRTimer(cpu, timer0Config);
+  const portB = new AVRIOPort(cpu, portBConfig);
+
+  // Serial: bytes sent by the sketch are decoded as UTF-8 and shown in the monitor.
+  resetSerial();
+  const usart = new AVRUSART(cpu, usart0Config, CPU_HZ);
+  const decoder = new TextDecoder("utf-8");
+  usart.onByteTransmit = (value) => {
+    appendSerial(decoder.decode(new Uint8Array([value]), { stream: true }));
+  };
+  const rx = { usart, queue: [], stuckSince: 0 };
+  active = rx;
+
+  // I2C: a 128x64 SSD1306 answers at address 0x3C.
+  const twi = new AVRTWI(cpu, twiConfig, CPU_HZ);
+  const bus = new I2CBus(twi);
+  const oled = new SSD1306(oledEl);
+  bus.attach(0x3c, oled);
+
+  // Update the LED whenever PORTB changes.
+  portB.addListener(() => {
+    ledEl.classList.toggle("on", portB.pinState(LED_PORT_BIT) === PinState.High);
+  });
+
+  let last = performance.now();
+  function frame(now) {
+    if (myRun !== runId) return;         // a newer program replaced this one
+    // Clamp the step so a sleeping tab does not cause a huge catch-up burst.
+    const dtMs = Math.min(now - last, 100);
+    last = now;
+
+    const target = cpu.cycles + dtMs * (CPU_HZ / 1000);
+    while (cpu.cycles < target) {
+      avrInstruction(cpu);
+      cpu.tick();
+    }
+    pumpRx(rx);
+    flushSerial();
+    simEl.textContent = `実行中: ${label} - シミュレーション時間 ${(cpu.cycles / CPU_HZ).toFixed(1)} 秒`;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+// Load the built hex for a sketch. The query string avoids stale CDN caches;
+// retry a few times because Pages can lag slightly behind the deploy.
+async function loadHex(name, retries = 6) {
+  const url = `${name}/${name}.ino.hex`;
+  for (let i = 0; i <= retries; i++) {
+    const res = await fetch(`${url}?t=${Date.now()}`);
+    if (res.ok) {
+      runHex(await res.text(), url);
+      return;
+    }
+    if (i === retries) throw new Error(`${url} を読み込めませんでした (HTTP ${res.status})`);
+    await sleep(5000);
+  }
+}
+
+// ---- Save & Build ----------------------------------------------------------
+let busy = false;
+
+async function saveAndBuild() {
+  if (busy) return;
+  const name = nameEl.value.trim();
+  if (!NAME_RE.test(name)) {
+    setStatus("スケッチ名は英数字と _ だけで、数字から始めないでください。");
+    return;
+  }
+  if (!getToken()) {
+    tokenBox.open = true;
+    setStatus("先に GitHub トークンを入力して「保存」を押してください。");
+    return;
+  }
+
+  busy = true;
+  saveBtn.disabled = true;
+  try {
+    setStatus("GitHub に保存しています...");
+    const msg = `Update sketch ${name} from web editor`;
+    // The .ino goes first; sketch.json (Uno) is only created for new sketches.
+    const inoSha = await putFile(`sketches/${name}/${name}.ino`, codeEl.value, msg);
+    const jsonSha = await putFile(
+      `sketches/${name}/sketch.json`,
+      '{"fqbn": "arduino:avr:uno"}\n',
+      `Add sketch.json for ${name}`,
+      true
+    );
+    const lastSha = jsonSha || inoSha;
+
+    if (!lastSha) {
+      setStatus("変更はありません。最新のビルドを読み込みます...");
+      await loadHex(name);
+      setStatus("読み込みました。");
+      return;
+    }
+
+    const run = await waitForRun(lastSha);
+    if (run.conclusion !== "success") {
+      setStatus(`ビルドに失敗しました (${run.conclusion})。`, run.html_url);
+      return;
+    }
+    setStatus("ビルド完了。読み込んでいます...");
+    await loadHex(name);
+    setStatus("完了しました。");
+  } catch (err) {
+    setStatus(`エラー: ${err.message}`);
+    console.error(err);
+  } finally {
+    busy = false;
+    saveBtn.disabled = false;
+  }
+}
+
+// ---- Wiring ----------------------------------------------------------------
+saveBtn.addEventListener("click", saveAndBuild);
+$("tokenSave").addEventListener("click", () => {
+  setToken(tokenEl.value.trim());
+  tokenEl.value = "";
+  setStatus("トークンを保存しました。");
+});
+$("tokenClear").addEventListener("click", () => {
+  setToken("");
+  tokenEl.value = "";
+  setStatus("トークンを削除しました。");
+});
+
+$("serialClear").addEventListener("click", resetSerial);
+$("serialSend").addEventListener("click", sendSerial);
+serialInEl.addEventListener("keydown", (e) => {
+  // Ignore Enter while an IME is composing text (e.g. Japanese input).
+  if (e.key === "Enter" && !e.isComposing) {
+    e.preventDefault();
+    sendSerial();
+  }
+});
+
+if (!getToken()) tokenBox.open = true;
+
+// Startup: show the current blink source and run its latest build.
+(async () => {
+  try {
+    codeEl.value = await fetchSource("blink", true);
+  } catch (err) {
+    codeEl.value = "// ソースを読み込めませんでした: " + err.message;
+  }
+  try {
+    await loadHex("blink", 0);
+  } catch (err) {
+    simEl.textContent = `エラー: ${err.message}`;
+  }
+})();
+</script>
+</body>
+</html>
