@@ -1,6 +1,6 @@
 // Minimal blink sketch used to verify the build pipeline.
 
-#define DELAY_MSEC 500
+#define DELAY_MSEC 100
 void setup() {
   // Configure the onboard LED pin as an output.
   pinMode(LED_BUILTIN, OUTPUT);
