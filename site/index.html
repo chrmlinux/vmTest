@@ -154,8 +154,10 @@
 import {
   CPU, avrInstruction, AVRTimer, timer0Config,
   AVRIOPort, portBConfig, PinState,
-  AVRUSART, usart0Config
+  AVRUSART, usart0Config,
+  AVRTWI, twiConfig
 } from "https://cdn.jsdelivr.net/npm/avr8js@0.20.0/+esm";
+import { SSD1306, I2CBus } from "./ssd1306.js";
 
 // ---- Configuration ---------------------------------------------------------
 const OWNER = "chrmlinux";
@@ -181,6 +183,7 @@ const tokenEl = $("token");
 const tokenBox = $("tokenBox");
 const serialEl = $("serial");
 const serialInEl = $("serialIn");
+const oledEl = $("oled");
 
 // ---- Token storage (browser only) ------------------------------------------
 function getToken() {
@@ -384,6 +387,12 @@ function runHex(hexText, label) {
   };
   const rx = { usart, queue: [], stuckSince: 0 };
   active = rx;
+
+  // I2C: a 128x64 SSD1306 answers at address 0x3C.
+  const twi = new AVRTWI(cpu, twiConfig, CPU_HZ);
+  const bus = new I2CBus(twi);
+  const oled = new SSD1306(oledEl);
+  bus.attach(0x3c, oled);
 
   // Update the LED whenever PORTB changes.
   portB.addListener(() => {
