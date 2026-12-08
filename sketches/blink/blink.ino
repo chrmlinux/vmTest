@@ -1,6 +1,7 @@
 // Echo test: print a heartbeat and echo back received lines.
 void setup() {
-  Serial.begin(9600);
+  Serial.begin( 115200 );
+  delay( 100 );
   pinMode(LED_BUILTIN, OUTPUT);
   Serial.println("hello");
 }
