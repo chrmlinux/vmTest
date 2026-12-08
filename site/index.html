@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vmTest - AVR simulator</title>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --fg: #1f2328;
+    --muted: #656d76;
+    --board: #1b6b5a;
+    --board-edge: #134d41;
+    --led-off: #5a2a2a;
+    --led-on: #ff4d4d;
+    --led-glow: rgba(255, 77, 77, 0.55);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151a;
+      --fg: #e6e8eb;
+      --muted: #9aa3ad;
+      --board: #1b6b5a;
+      --board-edge: #0e3d33;
+      --led-off: #4a2323;
+    }
+  }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  main { width: min(92vw, 420px); text-align: center; }
+  h1 { font-size: 1.2rem; margin: 0 0 0.25rem; }
+  #status { color: var(--muted); font-size: 0.85rem; min-height: 1.4em; margin: 0 0 1rem; }
+  svg { width: 100%; height: auto; }
+  #led { fill: var(--led-off); stroke: #00000055; stroke-width: 1.5; transition: fill 0.03s; }
+  #led.on { fill: var(--led-on); filter: drop-shadow(0 0 10px var(--led-glow)); }
+  .label { fill: #ffffffcc; font-size: 9px; font-family: ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <h1>vmTest</h1>
+  <p id="status">Loading...</p>
+
+  <!-- A simple board with one LED wired to Arduino pin 13 (PORTB bit 5) -->
+  <svg viewBox="0 0 200 120" role="img" aria-label="LED on pin 13">
+    <rect x="6" y="6" width="188" height="108" rx="10" fill="var(--board)" stroke="var(--board-edge)" stroke-width="3"/>
+    <circle id="led" cx="100" cy="52" r="18"/>
+    <text class="label" x="100" y="90" text-anchor="middle">D13 (PB5)</text>
+  </svg>
+</main>
+
+<script type="module">
+// Pin the library version so the page does not change under us.
+import {
+  CPU, avrInstruction, AVRTimer, timer0Config,
+  AVRIOPort, portBConfig, PinState
+} from "https://cdn.jsdelivr.net/npm/avr8js@0.20.0/+esm";
+
+const CPU_HZ = 16_000_000;               // Arduino Uno clock
+const FLASH_BYTES = 0x8000;              // ATmega328P: 32 KB flash
+const HEX_URL = "blink/blink.ino.hex";   // Built by GitHub Actions, same origin
+const LED_PORT_BIT = 5;                  // Arduino D13 = PORTB bit 5
+
+const statusEl = document.getElementById("status");
+const ledEl = document.getElementById("led");
+
+// Parse an Intel HEX text into a flash image (16-bit words, little endian).
+function parseHex(text) {
+  const bytes = new Uint8Array(FLASH_BYTES);
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line.startsWith(":")) continue;
+    const len = parseInt(line.substr(1, 2), 16);
+    const addr = parseInt(line.substr(3, 4), 16);
+    const type = parseInt(line.substr(7, 2), 16);
+    if (type === 1) break;               // End of file record
+    if (type !== 0) continue;            // Only data records are needed for Uno
+    for (let i = 0; i < len; i++) {
+      if (addr + i >= FLASH_BYTES) throw new Error("HEX exceeds flash size");
+      bytes[addr + i] = parseInt(line.substr(9 + i * 2, 2), 16);
+    }
+  }
+  return new Uint16Array(bytes.buffer);
+}
+
+async function start() {
+  const res = await fetch(HEX_URL);
+  if (!res.ok) throw new Error(`HTTP ${res.status} while loading ${HEX_URL}`);
+  const program = parseHex(await res.text());
+
+  const cpu = new CPU(program);
+  // Timer0 is required: Arduino's delay() and millis() depend on it.
+  new AVRTimer(cpu, timer0Config);
+  const portB = new AVRIOPort(cpu, portBConfig);
+
+  // Update the LED whenever PORTB changes.
+  portB.addListener(() => {
+    ledEl.classList.toggle("on", portB.pinState(LED_PORT_BIT) === PinState.High);
+  });
+
+  let last = performance.now();
+  function frame(now) {
+    // Clamp the step so a sleeping tab does not cause a huge catch-up burst.
+    const dtMs = Math.min(now - last, 100);
+    last = now;
+
+    const target = cpu.cycles + dtMs * (CPU_HZ / 1000);
+    while (cpu.cycles < target) {
+      avrInstruction(cpu);
+      cpu.tick();
+    }
+
+    statusEl.textContent =
+      `Running ${HEX_URL} - simulated ${(cpu.cycles / CPU_HZ).toFixed(1)} s`;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+start().catch((err) => {
+  statusEl.textContent = `Error: ${err.message}`;
+  console.error(err);
+});
+</script>
+</body>
+</html>
