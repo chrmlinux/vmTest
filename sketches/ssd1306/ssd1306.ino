@@ -1,61 +1,77 @@
-// SSD1306 demo for vmTest (Adafruit SSD1306 + GFX)
-// I2C address: 0x3C  /  128x64
+// Dual SSD1306 demo for vmTest
+// Two panels on the same I2C bus: 0x3C and 0x3D
+// U8g2 page-buffer mode so it fits in Uno's 2 KB SRAM.
 
 #include <Wire.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_SSD1306.h>
+#include <U8g2lib.h>
 
-#define SCREEN_WIDTH  128
-#define SCREEN_HEIGHT 64
-#define OLED_RESET    -1
-#define SCREEN_ADDRESS 0x3C
+// _1_ = 128-byte page buffer (low RAM; needed for two displays on Uno)
+U8G2_SSD1306_128X64_NONAME_1_HW_I2C disp0(U8G2_R0, /* reset=*/ U8X8_PIN_NONE);
+U8G2_SSD1306_128X64_NONAME_1_HW_I2C disp1(U8G2_R0, /* reset=*/ U8X8_PIN_NONE);
 
-Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
+const char *msg0 = "  Hello from 0x3C  **  scrolling  **  ";
+const char *msg1 = "  Hello from 0x3D  <<  reverse  <<  ";
 
-int counter = 0;
+int16_t x0 = 0;
+int16_t x1 = 0;
+uint16_t w0 = 0;
+uint16_t w1 = 0;
 
 void setup() {
   Serial.begin(115200);
-  delay(100);
+  delay(50);
 
-  if (!display.begin(SSD1306_SWITCHCAPVCC, SCREEN_ADDRESS)) {
-    Serial.println(F("SSD1306 allocation failed"));
-    for (;;);  // hang
-  }
+  // U8g2 uses 8-bit I2C addresses (7-bit << 1)
+  disp0.setI2CAddress(0x3C << 1);
+  disp1.setI2CAddress(0x3D << 1);
 
-  display.clearDisplay();
-  display.setTextColor(SSD1306_WHITE);
-  display.setTextSize(1);
-  display.setCursor(0, 0);
-  display.println(F("vmTest / SSD1306"));
-  display.println(F("Hello!"));
-  display.display();
+  disp0.begin();
+  disp1.begin();
 
-  Serial.println(F("SSD1306 ready"));
+  disp0.setFont(u8g2_font_6x12_tf);
+  disp1.setFont(u8g2_font_6x12_tf);
+
+  w0 = disp0.getStrWidth(msg0);
+  w1 = disp1.getStrWidth(msg1);
+
+  // start just off the right edge
+  x0 = 128;
+  x1 = - (int16_t)w1;
+
+  Serial.println(F("dual SSD1306 ready (0x3C / 0x3D)"));
+}
+
+void drawScrolling(U8G2 &d, const char *msg, int16_t x, const char *tag) {
+  d.firstPage();
+  do {
+    // label at top
+    d.setCursor(0, 12);
+    d.print(tag);
+
+    // scrolling line in the middle
+    d.setCursor(x, 36);
+    d.print(msg);
+
+    // thin baseline
+    d.drawHLine(0, 48, 128);
+  } while (d.nextPage());
 }
 
 void loop() {
-  display.clearDisplay();
+  drawScrolling(disp0, msg0, x0, "0x3C");
+  drawScrolling(disp1, msg1, x1, "0x3D");
 
-  // Title
-  display.setTextSize(1);
-  display.setCursor(0, 0);
-  display.print(F("SSD1306 Demo"));
+  // 0x3C: scroll left
+  x0 -= 2;
+  if (x0 < - (int16_t)w0) {
+    x0 = 128;
+  }
 
-  // Counter
-  display.setTextSize(2);
-  display.setCursor(0, 20);
-  display.print(counter);
+  // 0x3D: scroll right
+  x1 += 2;
+  if (x1 > 128) {
+    x1 = - (int16_t)w1;
+  }
 
-  // Simple bar
-  int barW = (counter % 128);
-  display.fillRect(0, 50, barW, 8, SSD1306_WHITE);
-
-  display.display();
-
-  Serial.print(F("count: "));
-  Serial.println(counter);
-
-  counter++;
-  delay(200);
+  delay(40);
 }
