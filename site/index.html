@@ -108,12 +108,19 @@
   <h1>vmTest</h1>
   <p id="sim" class="muted">Loading...</p>
 
-  <!-- A simple board with one LED wired to Arduino pin 13 (PORTB bit 5) -->
+  <!-- LED on Arduino pin 13 (PORTB bit 5) -->
   <svg viewBox="0 0 200 120" role="img" aria-label="LED on pin 13">
     <rect x="6" y="6" width="188" height="108" rx="10" fill="var(--board)" stroke="var(--board-edge)" stroke-width="3"/>
     <circle id="led" cx="100" cy="52" r="18"/>
     <text class="label" x="100" y="90" text-anchor="middle">D13 (PB5)</text>
   </svg>
+
+  <!-- SSD1306 128x64 OLED (I2C 0x3C) -->
+  <div style="text-align:center;margin:0 0 1rem">
+    <canvas id="oled" width="128" height="64"
+      style="image-rendering:pixelated;width:min(100%,256px);height:auto;border:1px solid var(--line);border-radius:6px;background:#000"></canvas>
+    <div class="muted" style="font-size:0.8rem;margin-top:0.25rem">SSD1306 128×64 (I2C 0x3C)</div>
+  </div>
 
   <section class="panel mb">
     <div class="row">
@@ -130,7 +137,7 @@
   <section class="panel">
     <div class="row">
       <label>スケッチ名
-        <input id="name" type="text" value="blink" maxlength="40" spellcheck="false" autocomplete="off">
+        <input id="name" type="text" value="ssd1306" maxlength="40" spellcheck="false" autocomplete="off">
       </label>
       <button id="save">Save &amp; Build</button>
     </div>
@@ -413,6 +420,7 @@ function runHex(hexText, label) {
     }
     pumpRx(rx);
     flushSerial();
+    oled.render();
     simEl.textContent = `実行中: ${label} - シミュレーション時間 ${(cpu.cycles / CPU_HZ).toFixed(1)} 秒`;
     requestAnimationFrame(frame);
   }
@@ -514,15 +522,15 @@ serialInEl.addEventListener("keydown", (e) => {
 
 if (!getToken()) tokenBox.open = true;
 
-// Startup: show the current blink source and run its latest build.
+// Startup: show the current ssd1306 source and run its latest build.
 (async () => {
   try {
-    codeEl.value = await fetchSource("blink", true);
+    codeEl.value = await fetchSource("ssd1306", true);
   } catch (err) {
     codeEl.value = "// ソースを読み込めませんでした: " + err.message;
   }
   try {
-    await loadHex("blink", 0);
+    await loadHex("ssd1306", 0);
   } catch (err) {
     simEl.textContent = `エラー: ${err.message}`;
   }
