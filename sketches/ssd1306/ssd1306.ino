@@ -1,76 +1,79 @@
-// Dual SSD1306 demo for vmTest
-// Two panels on the same I2C bus: 0x3C and 0x3D
-// U8g2 page-buffer mode so it fits in Uno's 2 KB SRAM.
+// Dual SSD1306 = one virtual 256x64 screen
+// Left panel  0x3C : virtual x =   0 .. 127
+// Right panel 0x3D : virtual x = 128 .. 255
+//
+// Top line  : あいうえお... scrolls left  ( -> )
+// Bottom line: さしすせそ... scrolls right ( <- )
 
 #include <Wire.h>
 #include <U8g2lib.h>
 
-// _1_ = 128-byte page buffer (low RAM; needed for two displays on Uno)
+// Page buffer (_1_) so two panels fit in Uno SRAM
 U8G2_SSD1306_128X64_NONAME_1_HW_I2C disp0(U8G2_R0, /* reset=*/ U8X8_PIN_NONE);
 U8G2_SSD1306_128X64_NONAME_1_HW_I2C disp1(U8G2_R0, /* reset=*/ U8X8_PIN_NONE);
 
-const char *msg0 = "  Hello from 0x3C  **  scrolling  **  ";
-const char *msg1 = "  Hello from 0x3D  <<  reverse  <<  ";
+// Messages (long enough to see the cross-panel effect)
+const char *msgTop = "あいうえおかきくけこさしすせそたちつてとなにぬねの ";
+const char *msgBot = "はひふへほまみむめもやゆよらりるれろわをん ";
 
-int16_t x0 = 0;
-int16_t x1 = 0;
-uint16_t w0 = 0;
-uint16_t w1 = 0;
+int16_t xTop = 0;   // virtual X of top string (scrolls left)
+int16_t xBot = 0;   // virtual X of bottom string (scrolls right)
+uint16_t wTop = 0;
+uint16_t wBot = 0;
 
 void setup() {
   Serial.begin(115200);
   delay(50);
 
-  // U8g2 uses 8-bit I2C addresses (7-bit << 1)
-  disp0.setI2CAddress(0x3C << 1);
+  disp0.setI2CAddress(0x3C << 1);  // U8g2 wants 8-bit address
   disp1.setI2CAddress(0x3D << 1);
-
   disp0.begin();
   disp1.begin();
 
-  disp0.setFont(u8g2_font_6x12_tf);
-  disp1.setFont(u8g2_font_6x12_tf);
+  // Japanese-capable font (hiragana + ASCII)
+  disp0.setFont(u8g2_font_b10_t_japanese1);
+  disp1.setFont(u8g2_font_b10_t_japanese1);
 
-  w0 = disp0.getStrWidth(msg0);
-  w1 = disp1.getStrWidth(msg1);
+  wTop = disp0.getUTF8Width(msgTop);
+  wBot = disp0.getUTF8Width(msgBot);
 
-  // start just off the right edge
-  x0 = 128;
-  x1 = - (int16_t)w1;
+  xTop = 256;                 // start off the right edge of the pair
+  xBot = - (int16_t)wBot;     // start off the left edge
 
-  Serial.println(F("dual SSD1306 ready (0x3C / 0x3D)"));
+  Serial.println(F("dual SSD1306 virtual 256px scroll"));
 }
 
-void drawScrolling(U8G2 &d, const char *msg, int16_t x, const char *tag) {
+// Draw one panel: show the slice of the virtual 256-wide canvas
+// panelOffset = 0 for left (0x3C), 128 for right (0x3D)
+void drawPanel(U8G2 &d, int16_t panelOffset) {
   d.firstPage();
   do {
-    // label at top
-    d.setCursor(0, 12);
-    d.print(tag);
+    // Top line (scroll left across both panels)
+    d.drawUTF8(xTop - panelOffset, 28, msgTop);
 
-    // scrolling line in the middle
-    d.setCursor(x, 36);
-    d.print(msg);
+    // Separator
+    d.drawHLine(0, 36, 128);
 
-    // thin baseline
-    d.drawHLine(0, 48, 128);
+    // Bottom line (scroll right across both panels)
+    d.drawUTF8(xBot - panelOffset, 54, msgBot);
   } while (d.nextPage());
 }
 
 void loop() {
-  drawScrolling(disp0, msg0, x0, "0x3C");
-  drawScrolling(disp1, msg1, x1, "0x3D");
+  // Left = virtual 0..127 , Right = virtual 128..255
+  drawPanel(disp0, 0);
+  drawPanel(disp1, 128);
 
-  // 0x3C: scroll left
-  x0 -= 2;
-  if (x0 < - (int16_t)w0) {
-    x0 = 128;
+  // Top: move left  (文字が左へ流れる)
+  xTop -= 2;
+  if (xTop < - (int16_t)wTop) {
+    xTop = 256;
   }
 
-  // 0x3D: scroll right
-  x1 += 2;
-  if (x1 > 128) {
-    x1 = - (int16_t)w1;
+  // Bottom: move right (文字が右へ流れる)
+  xBot += 2;
+  if (xBot > 256) {
+    xBot = - (int16_t)wBot;
   }
 
   delay(40);
