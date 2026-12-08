@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "sketches/**"
+      - "site/**"
       - "boards.json"
       - ".github/workflows/build.yml"
   workflow_dispatch:
@@ -119,7 +120,7 @@ jobs:
           path: dist
           if-no-files-found: error
 
-  # Step 3: merge all outputs, write index.json, publish to GitHub Pages.
+  # Step 3: merge all outputs, add the static site, write index.json, publish to GitHub Pages.
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -127,11 +128,21 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # Checkout is needed so that site/ is available to copy into the published folder.
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           pattern: build-*
           path: dist
           merge-multiple: true
+
+      # Copy the static simulator page (site/index.html etc.) next to the built sketches.
+      - name: Copy site files
+        run: |
+          if [ -d site ]; then
+            cp -r site/. dist/
+          fi
 
       - name: Write index.json
         run: |
