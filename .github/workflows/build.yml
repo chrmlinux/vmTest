@@ -1,0 +1,149 @@
+name: Build sketches
+
+on:
+  push:
+    paths:
+      - "sketches/**"
+      - "boards.json"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Only one deployment at a time; newer pushes replace older runs.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  # Step 1: find every sketches/*/sketch.json and turn it into a build matrix.
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.scan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan sketches
+        id: scan
+        run: |
+          items="[]"
+          for f in sketches/*/sketch.json; do
+            dir=$(dirname "$f")
+            name=$(basename "$dir")
+            fqbn=$(jq -r '.fqbn' "$f")
+            items=$(jq -c \
+              --arg name "$name" --arg dir "$dir" --arg fqbn "$fqbn" \
+              '. + [{name: $name, dir: $dir, fqbn: $fqbn}]' <<< "$items")
+          done
+          echo "matrix=$items" >> "$GITHUB_OUTPUT"
+          echo "Found sketches: $items"
+
+  # Step 2: build each sketch in parallel.
+  build:
+    needs: discover
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.discover.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      # Look up the core and extra index URLs for this board family in boards.json.
+      - name: Resolve core
+        id: core
+        env:
+          FQBN: ${{ matrix.fqbn }}
+        run: |
+          platform=$(echo "$FQBN" | cut -d: -f1,2)
+          core=$(jq -r --arg p "$platform" '.[$p].core // empty' boards.json)
+          urls=$(jq -r --arg p "$platform" '.[$p].urls // [] | join(",")' boards.json)
+          if [ -z "$core" ]; then
+            echo "No entry for '$platform' in boards.json" >&2
+            exit 1
+          fi
+          echo "platform=${platform//:/-}" >> "$GITHUB_OUTPUT"
+          echo "core=$core" >> "$GITHUB_OUTPUT"
+          echo "urls=$urls" >> "$GITHUB_OUTPUT"
+
+      # Cache downloaded cores (the ESP32 core is large).
+      - uses: actions/cache@v4
+        with:
+          path: ~/.arduino15
+          key: arduino15-${{ steps.core.outputs.platform }}-${{ hashFiles('boards.json') }}
+
+      - name: Install core
+        env:
+          CORE: ${{ steps.core.outputs.core }}
+          URLS: ${{ steps.core.outputs.urls }}
+        run: |
+          if [ -n "$URLS" ]; then
+            arduino-cli core update-index --additional-urls "$URLS"
+            arduino-cli core install "$CORE" --additional-urls "$URLS"
+          else
+            arduino-cli core update-index
+            arduino-cli core install "$CORE"
+          fi
+
+      - name: Compile
+        env:
+          FQBN: ${{ matrix.fqbn }}
+          DIR: ${{ matrix.dir }}
+          NAME: ${{ matrix.name }}
+        run: |
+          arduino-cli compile --fqbn "$FQBN" --output-dir "build/$NAME" "$DIR"
+
+      # Collect only the useful outputs and write a small meta.json.
+      - name: Collect outputs
+        env:
+          FQBN: ${{ matrix.fqbn }}
+          NAME: ${{ matrix.name }}
+        run: |
+          mkdir -p "dist/$NAME"
+          find "build/$NAME" -maxdepth 1 -type f \
+            \( -name '*.hex' -o -name '*.elf' -o -name '*.bin' -o -name '*.uf2' \) \
+            -exec cp {} "dist/$NAME/" \;
+          files=$(cd "dist/$NAME" && ls | jq -R . | jq -sc .)
+          jq -n --arg name "$NAME" --arg fqbn "$FQBN" --argjson files "$files" \
+            '{name: $name, fqbn: $fqbn, files: $files}' > "dist/$NAME/meta.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.name }}
+          path: dist
+          if-no-files-found: error
+
+  # Step 3: merge all outputs, write index.json, publish to GitHub Pages.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: build-*
+          path: dist
+          merge-multiple: true
+
+      - name: Write index.json
+        run: |
+          jq -s '.' dist/*/meta.json > dist/index.json
+          touch dist/.nojekyll
+          cat dist/index.json
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
