@@ -13,7 +13,7 @@ import { LED_COLORS } from "./diagram.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const UNO_W = 290;
-const UNO_H = 120;
+const UNO_H = 120;　
 
 function make(tag, attrs = {}, parent = null) {
   const e = document.createElementNS(NS, tag);
