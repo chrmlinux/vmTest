@@ -207,13 +207,23 @@ function drawBody(g, part, def) {
   } else if (part.type === "ssd1306") {
     make("rect", { class: "body oled", fill: "url(#oledGrad)", x: 0, y: 0, width: def.w, height: def.h, rx: 4 }, g);
     headerStrip(g, def, 0, def.h);
-    // Screen bezel + glass.
-    make("rect", { x: 15, y: 24, width: 80, height: 34, rx: 2, fill: "#0a0a0c", stroke: "#000" }, g);
-    make("rect", { x: 19, y: 27.5, width: 72, height: 27, fill: "#0a1626" }, g);
-    make("rect", { x: 19, y: 27.5, width: 72, height: 8, fill: "#ffffff", opacity: 0.06 }, g);
+    // Screen bezel (true 2:1, matching the 128x64 panel) with the live
+    // display canvas embedded via foreignObject: the simulator draws into
+    // this canvas, so the screen inside the module *is* the display.
+    make("rect", { x: 13, y: 19, width: 84, height: 46, rx: 2, fill: "#0a0a0c", stroke: "#000" }, g);
+    const fo = make("foreignObject", { x: 17, y: 23, width: 76, height: 38 }, g);
+    const div = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+    const canvas = document.createElement("canvas");
+    canvas.setAttribute("class", "oled-live");
+    canvas.setAttribute("width", "128");
+    canvas.setAttribute("height", "64");
+    canvas.setAttribute("data-oled", part.id);
+    div.append(canvas);
+    fo.append(div);
     // Mounting holes.
     for (const cx of [7, 103]) make("circle", { cx, cy: 63, r: 3, fill: "#0b2a52", stroke: "#cfd8dc", "stroke-width": 1 }, g);
-    text("title", def.w / 2, 67.5, `${part.id}  ${part.attrs?.address ?? "0x3C"}`, g);
+    const cap = text("title", def.w / 2, 67.5, `${part.id}  ${part.attrs?.address ?? "0x3C"}`, g);
+    cap.setAttribute("data-oled-cap", part.id);
   }
 }
 
@@ -425,5 +435,21 @@ export function createWiring(svg, onChange) {
     return null;
   }
 
-  return { setDiagram, ledEl };
+  // The live display canvas embedded in an SSD1306 part's screen, and its
+  // caption text element (both for the simulator to use).
+  function oledCanvas(id) {
+    for (const c of svg.querySelectorAll("[data-oled]")) {
+      if (c.getAttribute("data-oled") === id) return c;
+    }
+    return null;
+  }
+
+  function oledCap(id) {
+    for (const c of svg.querySelectorAll("[data-oled-cap]")) {
+      if (c.getAttribute("data-oled-cap") === id) return c;
+    }
+    return null;
+  }
+
+  return { setDiagram, ledEl, oledCanvas, oledCap };
 }

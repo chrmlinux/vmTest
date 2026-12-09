@@ -139,6 +139,13 @@
   .wiring .plug.temp { fill: #d9a514; }
   .wiring .plug-tip { stroke: #cfd4da; stroke-width: 2.4; pointer-events: none; }
 
+  /* ---- OLED live screens (embedded in the wiring parts) ---- */
+  .wiring foreignObject div { width: 100%; height: 100%; }
+  .wiring canvas.oled-live {
+    display: block; width: 100%; height: 100%;
+    background: #000; image-rendering: pixelated;
+  }
+
   /* ---- OLED display modules (live screens) ---- */
   .parts {
     display: flex; justify-content: center; align-items: flex-start;
@@ -545,7 +552,8 @@ function runHex(hexText, label, diagram, notes = []) {
   currentDiagram = structuredClone(diagram);
   wiring.setDiagram(currentDiagram);
 
-  // LEDs live inside the schematic; every SSD1306 gets its own display canvas.
+  // LEDs and SSD1306 displays both live inside the schematic: each OLED's
+  // screen in the wiring view is its live canvas (see wiring.js).
   partsEl.replaceChildren();
   const leds = [];
   const oleds = [];
@@ -554,17 +562,11 @@ function runHex(hexText, label, diagram, notes = []) {
       const el = wiring.ledEl(part.id);
       if (el) leds.push({ id: part.id, el, port: null, bit: 0 });
     } else if (part.type === "ssd1306") {
-      const box = document.createElement("div");
-      box.className = "part";
-      const canvas = document.createElement("canvas");
-      canvas.className = "oled";
-      canvas.width = 128;
-      canvas.height = 64;
-      const cap = document.createElement("div");
-      cap.className = "cap";
-      box.append(canvas, cap);
-      partsEl.append(box);
-      oleds.push({ id: part.id, dev: new SSD1306(canvas), cap, address: 0x3c, attach: false });
+      const canvas = wiring.oledCanvas(part.id);
+      const cap = wiring.oledCap(part.id);
+      if (canvas && cap) {
+        oleds.push({ id: part.id, dev: new SSD1306(canvas), cap, address: 0x3c, attach: false });
+      }
     }
   }
 
