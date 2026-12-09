@@ -7,7 +7,7 @@
 // Pins are written as "<partId>:<pin>", e.g. "uno:D13" or "oled1:SDA".
 
 // Default wiring used when a sketch has no diagram.json: two SSD1306 on I2C.
-export const DEFAULT_DIAGRAM = {
+export const DEFAULT_DIAGRAM = {　
   version: 1,
   parts: [
     { id: "uno", type: "uno" },
