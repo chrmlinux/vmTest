@@ -6,195 +6,269 @@
 <title>vmTest - AVR simulator</title>
 <style>
   :root {
-    --bg: #f4f5f7;
-    --fg: #1f2328;
-    --muted: #656d76;
-    --panel: #ffffff;
-    --line: #d0d7de;
-    --accent: #1b6b5a;
-    --board: #1b6b5a;
-    --board-edge: #134d41;
-    --led-off: #5a2a2a;
-    --led-on: #ff4d4d;
-    --led-glow: rgba(255, 77, 77, 0.55);
-    --wire-gnd: #444;
-    --wire-vcc: #d33;
-    --wire-sda: #2b7bff;
-    --wire-scl: #2aa84a;
-    --wire-def: #8b949e;
-    --oled-body: #223042;
+    --bg: #101216;
+    --fg: #e8eaed;
+    --muted: #9aa3ad;
+    --panel: #1b1f26;
+    --panel-edge: #2c333e;
+    --inset: #0a0c0f;
+    --accent: #14b8a6;
+    --accent-hi: #2dd4bf;
+    --led-off: #6e2b2b;
+    --wire-gnd: #6b7280;
+    --wire-vcc: #e5484d;
+    --wire-sda: #3b82f6;
+    --wire-scl: #22c55e;
+    --wire-def: #f0a13a;
+    --term: #7ee787;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #12151a;
-      --fg: #e6e8eb;
-      --muted: #9aa3ad;
-      --panel: #1a1f26;
-      --line: #30363d;
-      --board-edge: #0e3d33;
-      --led-off: #4a2323;
-      --wire-gnd: #9aa3ad;
-    }
-  }
+  * { box-sizing: border-box; }
   body {
     margin: 0;
-    padding: 1rem;
-    background-color: #1e1e1e;
-    color: #f0f0f0;    
-    /* background: var(--bg); */
-    /* color: var(--fg); */
+    padding: 1.25rem 1rem 2rem;
+    color: var(--fg);
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background:
+      radial-gradient(1100px 500px at 50% -120px, #1d2a33 0%, transparent 60%),
+      repeating-linear-gradient(0deg, #ffffff06 0 1px, transparent 1px 44px),
+      repeating-linear-gradient(90deg, #ffffff06 0 1px, transparent 1px 44px),
+      var(--bg);
+    min-height: 100vh;
   }
-  main { width: min(100%, 720px); margin: 0 auto; }
-  h1 { font-size: 1.2rem; margin: 0 0 0.25rem; text-align: center; }
+  main { width: min(100%, 1280px); margin: 0 auto; }
+
+  /* ---- Top bar ---- */
+  .topbar {
+    display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap;
+    margin: 0 0 1rem; padding: 0 0.2rem;
+  }
+  .logo {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 42px; height: 42px; border-radius: 10px;
+    background: linear-gradient(145deg, #12a594, #076356);
+    color: #fff; font: 700 1.05rem ui-monospace, monospace;
+    box-shadow: 0 4px 14px #00000070, inset 0 1px 0 #ffffff40;
+  }
+  h1 { font-size: 1.45rem; margin: 0; letter-spacing: 0.02em; }
+  .tag { color: var(--muted); font-size: 0.85rem; letter-spacing: 0.14em; text-transform: uppercase; }
+  .status {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 0.5rem;
+    background: var(--panel); border: 1px solid var(--panel-edge);
+    border-radius: 999px; padding: 0.35rem 0.9rem;
+    font-size: 0.85rem; color: var(--muted);
+  }
+  .status .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent-hi); box-shadow: 0 0 8px var(--accent-hi);
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse { 50% { opacity: 0.35; } }
+  #sim { margin: 0; }
+
+  /* ---- Layout ---- */
+  .layout { display: grid; grid-template-columns: 1fr; gap: 1rem; align-items: start; }
+  @media (min-width: 1020px) {
+    .layout { grid-template-columns: minmax(0, 1fr) 410px; }
+  }
+  .side { display: grid; gap: 1rem; }
+  .panel {
+    background: linear-gradient(180deg, #1e232c, var(--panel));
+    border: 1px solid var(--panel-edge);
+    border-radius: 14px;
+    padding: 0.9rem;
+    box-shadow: 0 10px 28px #00000055, inset 0 1px 0 #ffffff10;
+  }
+  .panel > .row:first-child strong, .ptitle {
+    font-size: 0.8rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted);
+  }
+
+  /* ---- Stage (workbench mat) ---- */
+  .stage {
+    background:
+      repeating-linear-gradient(0deg, #ffffff05 0 1px, transparent 1px 26px),
+      repeating-linear-gradient(90deg, #ffffff05 0 1px, transparent 1px 26px),
+      linear-gradient(160deg, #232a31, #171b20);
+  }
+  .wiring { display: block; width: 100%; height: auto; }
+  .hint { text-align: center; margin: 0.35rem 0 0.25rem; }
   .muted { color: var(--muted); font-size: 0.85rem; }
-  #sim { text-align: center; margin: 0 0 0.5rem; }
-  .parts {
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    flex-wrap: wrap;
-    gap: 12px;
-    margin: 0 0 0.5rem;
-  }
-  .part { text-align: center; }
-  .part .cap { margin-top: 0.25rem; font-size: 0.8rem; color: var(--muted); }
-  .oled {
-    display: block;
-    width: min(100%, 256px);
-    height: auto;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: #000;
-    image-rendering: pixelated;
-  }
-  #diagWarn { text-align: center; margin: 0 0 1rem; min-height: 1.2em; }
-  .hint { text-align: center; margin: 0.25rem 0 0.75rem; }
-  .wiring { display: block; width: 100%; max-width: 760px; height: auto; margin: 0 auto; }
-  .wiring .body.uno { fill: var(--board); stroke: var(--board-edge); stroke-width: 3; }
-  .wiring .body.oled { fill: var(--oled-body); stroke: #00000055; stroke-width: 2; }
-  .wiring .title { fill: #ffffffcc; font: 11px ui-monospace, monospace; text-anchor: middle; pointer-events: none; }
-  .wiring .title.dark { fill: var(--fg); font-size: 10px; }
-  .wiring .led-body { fill: var(--led-off); stroke: #00000055; stroke-width: 1.5; }
-  .wiring .led-body.on { fill: var(--on); filter: drop-shadow(0 0 8px var(--on)); }
-  .wiring .pin-label { fill: #ffffffcc; font: 8px ui-monospace, monospace; text-anchor: middle; pointer-events: none; }
+  #diagWarn { text-align: center; margin: 0; min-height: 1.2em; color: #f0b13a; }
+
+  /* ---- Schematic (SVG) ---- */
+  .wiring .body.uno { stroke: #04382e; stroke-width: 2; }
+  .wiring .body.oled { stroke: #06295e; stroke-width: 1.5; }
+  .wiring .socket { fill: #101214; stroke: #2e3237; stroke-width: 0.8; }
+  .wiring .socket-hole { fill: #000; stroke: #3a3f45; stroke-width: 0.8; }
+  .wiring .title { fill: #ffffffd9; font: 600 8.5px ui-monospace, monospace; text-anchor: middle; pointer-events: none; }
+  .wiring .title.dark { fill: var(--fg); font-size: 9px; }
+  .wiring .silk-lg { fill: #ffffffee; font: 700 13px system-ui, sans-serif; letter-spacing: 1.5px; text-anchor: middle; pointer-events: none; }
+  .wiring .silk-md { fill: #ffffffcc; font: 700 9.5px system-ui, sans-serif; letter-spacing: 4px; text-anchor: middle; pointer-events: none; }
+  .wiring .silk-sm { fill: #ffffffbf; font: 5.5px ui-monospace, monospace; text-anchor: middle; pointer-events: none; }
+  .wiring .silk-sm.txt-dark { fill: #3a3f44; }
+  .wiring .silk-chip { fill: #d7dade; font: 600 7.5px ui-monospace, monospace; letter-spacing: 0.6px; text-anchor: middle; pointer-events: none; }
+  .wiring .silk-ring { fill: none; stroke: #ffffff; stroke-width: 1.6; opacity: 0.35; }
+  .wiring .led-dome { fill: var(--led-off); stroke: #00000070; stroke-width: 1.2; transition: fill 60ms linear; }
+  .wiring .led-body.on .led-dome { fill: var(--on); filter: drop-shadow(0 0 9px var(--on)); }
+  .wiring .pin-label { fill: #ffffffd9; font: 600 8px ui-monospace, monospace; text-anchor: middle; pointer-events: none; }
   .wiring .pin-label.dark { fill: var(--fg); }
-  .wiring .pin { cursor: crosshair; touch-action: none; }
+  .wiring .pin { cursor: pointer; touch-action: none; }
+  .wiring.dragging { cursor: grabbing; }
+  .wiring.dragging .pin { cursor: grabbing; }
   .wiring .pin-hit { fill: transparent; }
-  .wiring .pin-dot { fill: #e6c34a; stroke: #00000066; stroke-width: 1; pointer-events: none; }
-  .wiring .pin:hover .pin-dot, .wiring .pin.hot .pin-dot { fill: #fff; stroke: var(--accent); stroke-width: 2; }
-  .wiring .wire { fill: none; stroke: var(--wire-def); stroke-width: 2.5; stroke-linecap: round; pointer-events: none; }
+  .wiring .pin-dot { fill: #e6c34a; stroke: #00000080; stroke-width: 1; pointer-events: none; transition: fill 80ms; }
+  .wiring .pin-ring { fill: none; stroke: var(--accent-hi); stroke-width: 1.6; opacity: 0; pointer-events: none; }
+  .wiring.dragging .pin-ring { opacity: 0.3; }
+  .wiring .pin:hover .pin-dot { fill: #fff; stroke: var(--accent-hi); stroke-width: 2; }
+  .wiring .pin:hover .pin-ring { opacity: 0.55; }
+  .wiring .pin.hot .pin-dot { fill: #fff; stroke: var(--accent-hi); stroke-width: 2.5; }
+  .wiring .pin.hot .pin-ring { opacity: 1; animation: ringpulse 0.7s ease-in-out infinite alternate; }
+  @keyframes ringpulse { from { stroke-width: 1.4; } to { stroke-width: 3; } }
+  .wiring .wire { fill: none; stroke: var(--wire-def); stroke-width: 3.5; stroke-linecap: round; pointer-events: none; }
   .wiring .wire.gnd { stroke: var(--wire-gnd); }
   .wiring .wire.vcc { stroke: var(--wire-vcc); }
   .wiring .wire.sda { stroke: var(--wire-sda); }
   .wiring .wire.scl { stroke: var(--wire-scl); }
-  .wiring .wire.temp { stroke-dasharray: 5 4; }
-  .wiring .wire-hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
-  .wiring .wirewrap:hover .wire { stroke-width: 4; opacity: 0.7; }
-  .panel {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 0.75rem;
+  .wiring .wire.temp { stroke: #ffd84d; stroke-dasharray: 6 4; opacity: 0.95; }
+  .wiring .wire-hit { fill: none; stroke: transparent; stroke-width: 13; cursor: pointer; }
+  .wiring .wirewrap:hover .wire { stroke-width: 5.5; filter: brightness(1.25); }
+  .wiring .plug { fill: var(--wire-def); stroke: #00000090; stroke-width: 0.8; pointer-events: none; }
+  .wiring .plug.gnd { fill: #3f454c; }
+  .wiring .plug.vcc { fill: #b02f34; }
+  .wiring .plug.sda { fill: #2563eb; }
+  .wiring .plug.scl { fill: #15803d; }
+  .wiring .plug.temp { fill: #d9a514; }
+  .wiring .plug-tip { stroke: #cfd4da; stroke-width: 2.4; pointer-events: none; }
+
+  /* ---- OLED display modules (live screens) ---- */
+  .parts {
+    display: flex; justify-content: center; align-items: flex-start;
+    flex-wrap: wrap; gap: 14px; margin: 0.4rem 0 0.2rem;
   }
+  .part { text-align: center; }
+  .part:has(.oled) {
+    position: relative;
+    padding: 30px 16px 10px;
+    border-radius: 8px;
+    background:
+      radial-gradient(circle at 13px calc(100% - 13px), #0b2a52 3.5px, #cfd8dc 4.5px, transparent 5.5px),
+      radial-gradient(circle at calc(100% - 13px) calc(100% - 13px), #0b2a52 3.5px, #cfd8dc 4.5px, transparent 5.5px),
+      linear-gradient(180deg, #1d6ac2, #0d47a1);
+    box-shadow: 0 8px 20px #00000066, inset 0 1px 0 #ffffff30;
+  }
+  .part:has(.oled)::before {
+    content: ""; position: absolute; top: 9px; left: 50%; transform: translateX(-50%);
+    width: 98px; height: 11px; border-radius: 2px;
+    background-color: #101214;
+    background-image: radial-gradient(circle, #e6c34a 2.1px, #000 3px);
+    background-size: 24.5px 11px; background-position: center; background-repeat: repeat-x;
+    box-shadow: inset 0 0 0 1px #2e3237;
+  }
+  .part .cap { margin-top: 0.45rem; font-size: 0.78rem; color: #dce9f7; }
+  .part:not(:has(.oled)) .cap { color: var(--muted); }
+  .oled {
+    display: block; width: min(100%, 256px); height: auto;
+    border: 5px solid #0a0a0c; border-radius: 4px;
+    box-shadow: 0 0 0 2px #2a2f36, 0 4px 10px #00000060;
+    background: #000; image-rendering: pixelated;
+  }
+
+  /* ---- Panels / controls ---- */
   .row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.5rem; }
   label { font-size: 0.9rem; }
   input[type="text"], input[type="password"] {
-    padding: 0.35rem 0.5rem;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--bg);
-    color: var(--fg);
-    font: inherit;
+    padding: 0.4rem 0.55rem;
+    border: 1px solid var(--panel-edge); border-radius: 7px;
+    background: var(--inset); color: var(--fg); font: inherit;
+    outline: none;
   }
+  input:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px #14b8a633; }
   button {
-    padding: 0.4rem 0.9rem;
-    border: 0;
-    border-radius: 6px;
-    background: var(--accent);
-    color: #fff;
-    font: inherit;
-    cursor: pointer;
+    padding: 0.45rem 0.95rem; border: 0; border-radius: 7px;
+    background: linear-gradient(180deg, var(--accent-hi), var(--accent));
+    color: #04241f; font: inherit; font-weight: 600; cursor: pointer;
+    box-shadow: 0 3px 10px #00000050, inset 0 1px 0 #ffffff50;
   }
-  button.sub { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+  button:hover { filter: brightness(1.08); }
+  button.sub { background: transparent; color: var(--fg); border: 1px solid var(--panel-edge); box-shadow: none; font-weight: 400; }
   button:disabled { opacity: 0.5; cursor: default; }
   textarea {
-    box-sizing: border-box;
-    width: 100%;
-    min-height: 16rem;
-    padding: 0.5rem;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--bg);
-    color: var(--fg);
-    font: 0.85rem/1.4 ui-monospace, "Cascadia Mono", Menlo, monospace;
-    tab-size: 2;
+    box-sizing: border-box; width: 100%; min-height: 16rem;
+    padding: 0.6rem; border: 1px solid var(--panel-edge); border-radius: 8px;
+    background: #0d1117; color: #dbe4ee;
+    font: 0.85rem/1.45 ui-monospace, "Cascadia Mono", Menlo, monospace;
+    tab-size: 2; outline: none; resize: vertical;
   }
   #status { min-height: 1.4em; margin: 0.25rem 0 0.5rem; }
-  .mb { margin-bottom: 1rem; }
   #serial {
-    height: 9rem;
-    margin: 0 0 0.5rem;
-    padding: 0.5rem;
-    overflow: auto;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--bg);
-    font: 0.85rem/1.4 ui-monospace, "Cascadia Mono", Menlo, monospace;
-    white-space: pre-wrap;
-    word-break: break-all;
+    height: 11rem; margin: 0 0 0.5rem; padding: 0.6rem 0.7rem;
+    overflow: auto; border: 1px solid #000; border-radius: 8px;
+    background: #07090c; color: var(--term);
+    box-shadow: inset 0 2px 14px #000000cc, inset 0 0 42px #7ee78710;
+    font: 0.85rem/1.45 ui-monospace, "Cascadia Mono", Menlo, monospace;
+    white-space: pre-wrap; word-break: break-all;
+    text-shadow: 0 0 5px #7ee78740;
   }
   #serialIn { flex: 1; min-width: 8rem; }
   details { margin-top: 0.75rem; }
-  summary { cursor: pointer; font-size: 0.9rem; }
-  a { color: var(--accent); }
+  summary { cursor: pointer; font-size: 0.9rem; color: var(--muted); }
+  a { color: var(--accent-hi); }
 </style>
 </head>
 <body>
 <main>
-  <h1>vmTest</h1>
-  <p id="sim" class="muted">Loading...</p>
+  <header class="topbar">
+    <span class="logo">vm</span>
+    <h1>vmTest</h1>
+    <span class="tag">AVR Simulator</span>
+    <div class="status"><span class="dot"></span><p id="sim">Loading...</p></div>
+  </header>
 
-  <!-- Schematic: drag from pin to pin to wire, click a wire to delete it -->
-  <svg id="wiring" class="wiring" role="img" aria-label="Wiring"></svg>
-  <p class="muted hint">ピンからピンへドラッグでつなぎます。線をクリックすると消えます。</p>
+  <div class="layout">
+    <section class="panel stage">
+      <!-- Schematic: drag from pin to pin to wire, click a wire to delete it -->
+      <svg id="wiring" class="wiring" role="img" aria-label="Wiring"></svg>
+      <p class="muted hint">ピンからピンへドラッグでつなぎます。線をクリックすると消えます。</p>
 
-  <!-- OLED displays -->
-  <div id="parts" class="parts"></div>
-  <p id="diagWarn" class="muted"></p>
+      <!-- OLED displays -->
+      <div id="parts" class="parts"></div>
+      <p id="diagWarn" class="muted"></p>
+    </section>
 
-  <section class="panel mb">
-    <div class="row">
-      <strong>シリアルモニタ</strong>
-      <button id="serialClear" class="sub">Clear</button>
+    <div class="side">
+      <section class="panel">
+        <div class="row">
+          <strong>シリアルモニタ</strong>
+          <button id="serialClear" class="sub">Clear</button>
+        </div>
+        <pre id="serial" aria-label="Serial output"></pre>
+        <div class="row">
+          <input id="serialIn" type="text" placeholder="送信する文字 (Enter で送信)" autocomplete="off" spellcheck="false">
+          <button id="serialSend" class="sub">Send</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="row">
+          <label>スケッチ名
+            <input id="name" type="text" value="ssd1306" maxlength="40" spellcheck="false" autocomplete="off">
+          </label>
+          <button id="save">Save &amp; Build</button>
+        </div>
+        <p id="status" class="muted"></p>
+        <textarea id="code" spellcheck="false" aria-label="Arduino sketch source"></textarea>
+
+        <details id="tokenBox">
+          <summary>GitHub トークン</summary>
+          <div class="row" style="margin-top:0.5rem">
+            <input id="token" type="password" placeholder="github_pat_..." autocomplete="off" spellcheck="false">
+            <button id="tokenSave" class="sub">保存</button>
+            <button id="tokenClear" class="sub">削除</button>
+          </div>
+          <p class="muted">このブラウザの中にだけ保存されます。リポジトリには書き込まれません。</p>
+        </details>
+      </section>
     </div>
-    <pre id="serial" aria-label="Serial output"></pre>
-    <div class="row">
-      <input id="serialIn" type="text" placeholder="送信する文字 (Enter で送信)" autocomplete="off" spellcheck="false">
-      <button id="serialSend" class="sub">Send</button>
-    </div>
-  </section>
-
-  <section class="panel">
-    <div class="row">
-      <label>スケッチ名
-        <input id="name" type="text" value="ssd1306" maxlength="40" spellcheck="false" autocomplete="off">
-      </label>
-      <button id="save">Save &amp; Build</button>
-    </div>
-    <p id="status" class="muted"></p>
-    <textarea id="code" spellcheck="false" aria-label="Arduino sketch source"></textarea>
-
-    <details id="tokenBox">
-      <summary>GitHub トークン</summary>
-      <div class="row" style="margin-top:0.5rem">
-        <input id="token" type="password" placeholder="github_pat_..." autocomplete="off" spellcheck="false">
-        <button id="tokenSave" class="sub">保存</button>
-        <button id="tokenClear" class="sub">削除</button>
-      </div>
-      <p class="muted">このブラウザの中にだけ保存されます。リポジトリには書き込まれません。</p>
-    </details>
-  </section>
+  </div>
 </main>
 
 <script type="module">
