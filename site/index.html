@@ -1,11 +1,11 @@
-<!doctype html>　
+<!doctype html>
 <html lang="ja">
-<head>　
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>vmTest - AVR simulator</title>
 <style>
-  :root { 
+  :root {
     --bg: #101216;
     --fg: #e8eaed;
     --muted: #9aa3ad;
@@ -95,7 +95,7 @@
   #diagWarn { text-align: center; margin: 0; min-height: 1.2em; color: #f0b13a; }
 
   /* ---- Schematic (SVG) ---- */
-  .wiring .body.uno { stroke: #04382e; stroke-width: 2; }
+  .wiring .body.uno { stroke: #0a3a54; stroke-width: 2; }
   .wiring .body.oled { stroke: #06295e; stroke-width: 1.5; }
   .wiring .socket { fill: #101214; stroke: #2e3237; stroke-width: 0.8; }
   .wiring .socket-hole { fill: #000; stroke: #3a3f45; stroke-width: 0.8; }
@@ -106,6 +106,10 @@
   .wiring .silk-sm { fill: #ffffffbf; font: 5.5px ui-monospace, monospace; text-anchor: middle; pointer-events: none; }
   .wiring .silk-sm.txt-dark { fill: #3a3f44; }
   .wiring .silk-chip { fill: #d7dade; font: 600 7.5px ui-monospace, monospace; letter-spacing: 0.6px; text-anchor: middle; pointer-events: none; }
+  .wiring .silk-pin { fill: #ffffffd9; font: 600 7.5px ui-monospace, monospace; text-anchor: middle; pointer-events: none; }
+  .wiring .silk-pinl { fill: #ffffffd9; font: 600 7.5px ui-monospace, monospace; text-anchor: start; pointer-events: none; }
+  .wiring .silk-hdr { fill: #ffffffee; font: 700 9.5px system-ui, sans-serif; letter-spacing: 1.2px; text-anchor: middle; pointer-events: none; }
+  .wiring .silk-uno { fill: #ffffff; font: 700 21px system-ui, sans-serif; letter-spacing: 1px; text-anchor: middle; pointer-events: none; }
   .wiring .silk-ring { fill: none; stroke: #ffffff; stroke-width: 1.6; opacity: 0.35; }
   .wiring .led-dome { fill: var(--led-off); stroke: #00000070; stroke-width: 1.2; transition: fill 60ms linear; }
   .wiring .led-body.on .led-dome { fill: var(--on); filter: drop-shadow(0 0 9px var(--on)); }

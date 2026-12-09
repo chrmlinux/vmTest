@@ -4,16 +4,17 @@
 // This module only edits diagram.connections and reports changes through a
 // callback; it knows nothing about the simulator.
 //
-// Presentation: the Uno is drawn as a fairly faithful Uno R3 (teal PCB,
-// silkscreen, DIP ATmega328P, USB-B, power jack, headers), parts are drawn
-// as their real modules, and wires are Dupont-style jumper cables with
-// connector plugs seated in the header holes.
+// Presentation: the Uno is drawn as a faithful Uno R3 (blue PCB in real
+// 68.6 x 53.4 mm proportions, silkscreen, DIP ATmega328P, USB-B, power
+// jack, headers), parts are drawn as their real modules, and wires are
+// Dupont-style jumper cables with connector plugs seated in the header
+// holes.
 
-import { LED_COLORS } from "./diagram.js";　
+import { LED_COLORS } from "./diagram.js";
 
 const NS = "http://www.w3.org/2000/svg";
-const UNO_W = 290;
-const UNO_H = 120;　
+const UNO_W = 352;
+const UNO_H = 274;
 
 function make(tag, attrs = {}, parent = null) {
   const e = document.createElementNS(NS, tag);
@@ -25,12 +26,40 @@ function make(tag, attrs = {}, parent = null) {
 // ---- Part shapes -----------------------------------------------------------
 // Pin: name, position inside the part (x, y), dir (+1 wire leaves downwards,
 // -1 upwards) and ly (y of the pin label inside the part).
+// Header layout of the Uno drawing (board-local units): the digital header
+// runs along the top edge (D13 left, D0 right), the power and analog
+// headers along the bottom edge. Entries are [silkscreen label, x, pin
+// name]; a null pin name is a decorative hole with no wiring hotspot (the
+// simulator only knows the named pins). Every named hole below is also a
+// hotspot, at exactly the drawn position.
+const UNO_TOP_Y = 15;
+const UNO_BOT_Y = UNO_H - 21;
+const UNO_DIGITAL = [
+  ["AREF", 100, null], ["GND", 115.4, null],
+  ["13", 130.8, "D13"], ["12", 146.2, "D12"], ["~11", 161.6, "D11"], ["~10", 177, "D10"],
+  ["~9", 192.4, "D9"], ["8", 207.8, "D8"], ["7", 229.2, "D7"], ["~6", 244.6, "D6"],
+  ["~5", 260, "D5"], ["~4", 275.4, "D4"], ["3", 290.8, "D3"], ["2", 306.2, "D2"],
+  ["TX→1", 321.6, "D1"], ["RX←0", 337, "D0"],
+];
+const UNO_POWER = [
+  ["IOREF", 98, null], ["RESET", 113.4, null], ["3.3V", 128.8, null],
+  ["5V", 144.2, "5V"], ["GND", 159.6, "GND"], ["GND", 175, null], ["VIN", 190.4, null],
+];
+const UNO_ANALOG = [
+  ["A0", 225, "A0"], ["A1", 247.8, "A1"], ["A2", 270.6, "A2"],
+  ["A3", 293.4, "A3"], ["A4", 316.2, "A4"], ["A5", 339, "A5"],
+];
+
 function unoDef() {
+  const byName = {};
+  for (const [, x, name] of [...UNO_DIGITAL, ...UNO_POWER, ...UNO_ANALOG]) {
+    if (name) byName[name] = x;
+  }
   const pins = [];
-  for (let i = 0; i <= 13; i++) pins.push({ name: `D${i}`, x: 15 + 20 * i, y: 0, dir: -1, ly: 15 });
-  ["A0", "A1", "A2", "A3", "A4", "A5", "5V", "GND"].forEach((name, i) =>
-    pins.push({ name, x: 15 + 20 * i, y: UNO_H, dir: 1, ly: UNO_H - 8 })
-  );
+  for (let i = 0; i <= 13; i++) pins.push({ name: `D${i}`, x: byName[`D${i}`], y: UNO_TOP_Y, dir: -1, ly: 0 });
+  for (let i = 0; i <= 5; i++) pins.push({ name: `A${i}`, x: byName[`A${i}`], y: UNO_BOT_Y, dir: 1, ly: 0 });
+  pins.push({ name: "5V", x: byName["5V"], y: UNO_BOT_Y, dir: 1, ly: 0 });
+  pins.push({ name: "GND", x: byName.GND, y: UNO_BOT_Y, dir: 1, ly: 0 });
   return { w: UNO_W, h: UNO_H, pins };
 }
 
@@ -62,14 +91,31 @@ function text(cls, x, y, content, parent) {
   return t;
 }
 
+// Rotated silkscreen label: the Uno's header pin names are printed
+// vertically next to their holes, reading towards the pin.
+function vtext(g, x, y, deg, content) {
+  const t = text("silk-pin", x, y, content, g);
+  t.setAttribute("transform", `rotate(${deg} ${x} ${y})`);
+  return t;
+}
+
+// Black header socket strip with a hole at every [label, x, pin] entry.
+function holeStrip(g, holes, cy) {
+  const xs = holes.map((h) => h[1]);
+  const x0 = Math.min(...xs) - 9;
+  const x1 = Math.max(...xs) + 9;
+  make("rect", { class: "socket", x: x0, y: cy - 7.5, width: x1 - x0, height: 15, rx: 2 }, g);
+  for (const [, x] of holes) make("circle", { class: "socket-hole", cx: x, cy, r: 4.4 }, g);
+}
+
 // Shared gradients / filters, created once per SVG (in setDiagram).
 function ensureDefs(svg) {
   const defs = make("defs", {}, svg);
   defs.innerHTML = `
     <linearGradient id="pcbGrad" x1="0" y1="0" x2="0.7" y2="1">
-      <stop offset="0" stop-color="#12a594"/>
-      <stop offset="0.55" stop-color="#0b8577"/>
-      <stop offset="1" stop-color="#076356"/>
+      <stop offset="0" stop-color="#2a9cc4"/>
+      <stop offset="0.55" stop-color="#1d7fa8"/>
+      <stop offset="1" stop-color="#145e80"/>
     </linearGradient>
     <linearGradient id="usbGrad" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#f4f5f7"/>
@@ -106,7 +152,7 @@ function ensureDefs(svg) {
       <stop offset="1" stop-color="#000000" stop-opacity="0.10"/>
     </radialGradient>
     <clipPath id="unoClip">
-      <path d="M 14 0 H 284 Q 290 0 290 6 V 114 Q 290 120 284 120 H 6 Q 0 120 0 114 V 20 L 14 0 Z"/>
+      <path d="M 10 0 H 342 Q 352 0 352 10 V 264 Q 352 274 342 274 H 10 Q 0 274 0 264 V 10 Q 0 0 10 0 Z"/>
     </clipPath>`;
   return defs;
 }
@@ -129,67 +175,104 @@ function headerStrip(g, def, yTop, yBottom) {
 // Draw the body of a part (origin = top-left corner of the part).
 function drawBody(g, part, def) {
   if (part.type === "uno") {
-    // PCB with the Uno's chamfered top-left corner and teal solder mask.
-    make("path", {
+    // PCB: blue solder mask, rounded corners, real Uno proportions.
+    make("rect", {
       class: "body uno",
       fill: "url(#pcbGrad)",
-      d: "M 14 0 H 284 Q 290 0 290 6 V 114 Q 290 120 284 120 H 6 Q 0 120 0 114 V 20 L 14 0 Z",
+      x: 0, y: 0, width: def.w, height: def.h, rx: 10,
     }, g);
     const sheen = make("rect", { x: 0, y: 0, width: def.w, height: def.h, fill: "url(#pcbSheen)", "clip-path": "url(#unoClip)" }, g);
     sheen.setAttribute("pointer-events", "none");
-    headerStrip(g, def, 0, def.h);
 
-    // USB-B connector (silver shell, dark mouth).
-    make("rect", { x: 3, y: 44, width: 45, height: 40, rx: 3, fill: "url(#usbGrad)", stroke: "#6d7278", "stroke-width": 1 }, g);
-    make("rect", { x: 7, y: 52, width: 37, height: 24, rx: 2, fill: "#26282c" }, g);
-    make("rect", { x: 7, y: 62, width: 37, height: 4, fill: "#8f959c" }, g);
+    // Header socket strips, with a hole at every header position.
+    holeStrip(g, UNO_DIGITAL, UNO_TOP_Y);
+    holeStrip(g, UNO_POWER, UNO_BOT_Y);
+    holeStrip(g, UNO_ANALOG, UNO_BOT_Y);
 
-    // Reset button, top-left.
-    make("rect", { x: 6, y: 20, width: 24, height: 14, rx: 2, fill: "#c9ccd1", stroke: "#7a7f85" }, g);
-    make("circle", { cx: 18, cy: 27, r: 4, fill: "#b03a2e", stroke: "#7e2a21" }, g);
-    text("silk-sm", 18, 42, "RESET", g);
+    // USB-B connector, protruding from the left edge (silver shell, dark mouth).
+    make("rect", { x: -14, y: 72, width: 66, height: 60, rx: 4, fill: "url(#usbGrad)", stroke: "#6d7278", "stroke-width": 1 }, g);
+    make("rect", { x: -14, y: 88, width: 54, height: 28, fill: "#26282c" }, g);
+    make("rect", { x: -14, y: 99, width: 54, height: 5, fill: "#8f959c" }, g);
 
-    // Polyfuse (gold) and the 16 MHz crystal (silver can).
-    make("rect", { x: 52, y: 46, width: 18, height: 12, rx: 2, fill: "url(#goldGrad)", stroke: "#7c5f06" }, g);
-    make("rect", { x: 84, y: 52, width: 22, height: 17, rx: 5, fill: "url(#usbGrad)", stroke: "#7a7f85" }, g);
-    text("silk-sm txt-dark", 95, 62.5, "16.0", g);
+    // Power jack, protruding from the bottom-left edge.
+    make("rect", { x: -16, y: 216, width: 52, height: 38, rx: 4, fill: "url(#jackGrad)", stroke: "#000" }, g);
 
-    // ATmega328P DIP-28: body, notch, pin-1 dot, pin ticks, markings.
-    make("rect", { x: 118, y: 46, width: 88, height: 32, rx: 3, fill: "url(#chipGrad)", stroke: "#0c0d0f" }, g);
-    make("circle", { cx: 162, cy: 46, r: 5, fill: "#0b8577" }, g);
-    make("circle", { cx: 126, cy: 52, r: 2.2, fill: "#101114" }, g);
+    // Electrolytic capacitors (dark cans, silver tops) above the jack.
+    for (const cx of [24, 50]) {
+      make("circle", { cx, cy: 207, r: 10.5, fill: "url(#capGrad)", stroke: "#060a14" }, g);
+      make("ellipse", { cx, cy: 204, rx: 6.8, ry: 3.6, fill: "#c9ccd1", opacity: 0.85 }, g);
+    }
+
+    // Voltage regulator (black body, silver tab) right of the jack.
+    make("rect", { x: 44, y: 226, width: 15, height: 20, rx: 1.5, fill: "#1d1f22", stroke: "#0c0d0f" }, g);
+    make("rect", { x: 48, y: 220, width: 7, height: 7, fill: "#b9bec5" }, g);
+    make("circle", { cx: 51.5, cy: 223.5, r: 1.8, fill: "#101114" }, g);
+
+    // Reset button, top-left corner (gray body, red plunger).
+    make("rect", { x: 10, y: 12, width: 30, height: 30, rx: 3, fill: "#d3d7db", stroke: "#878d94" }, g);
+    make("circle", { cx: 25, cy: 27, r: 8, fill: "#c23a30", stroke: "#8e2a22" }, g);
+
+    // USB-serial ICSP pads: two small gray bars right of the reset button.
+    for (const bx of [54, 66]) {
+      make("rect", { x: bx, y: 30, width: 9, height: 28, rx: 1.5, fill: "#9aa1a8", stroke: "#767c83", "stroke-width": 0.7 }, g);
+      for (const dy of [36, 44, 52]) make("circle", { cx: bx + 4.5, cy: dy, r: 1.6, fill: "#565d64" }, g);
+    }
+
+    // Gold polyfuse and the 16 MHz crystal (silver can).
+    make("rect", { x: 108, y: 58, width: 16, height: 14, rx: 2, fill: "url(#goldGrad)", stroke: "#7c5f06" }, g);
+    make("ellipse", { cx: 122, cy: 112, rx: 12, ry: 8, fill: "url(#usbGrad)", stroke: "#7a7f85" }, g);
+    text("silk-sm txt-dark", 122, 114, "16.0", g);
+
+    // L / TX / RX indicator LEDs with silkscreen labels.
+    for (const [ly, label] of [[66, "L"], [90, "TX"], [108, "RX"]]) {
+      make("rect", { x: 79, y: ly, width: 7, height: 5, fill: "#e8e8e8", opacity: 0.9 }, g);
+      text("silk-pinl", 90, ly + 5, label, g);
+    }
+
+    // Infinity logo, brand and model silkscreen.
+    make("circle", { cx: 140, cy: 90, r: 12.5, fill: "none", stroke: "#ffffff", "stroke-width": 3, opacity: 0.95 }, g);
+    make("circle", { cx: 158, cy: 90, r: 12.5, fill: "none", stroke: "#ffffff", "stroke-width": 3, opacity: 0.95 }, g);
+    make("line", { x1: 134.5, y1: 90, x2: 145.5, y2: 90, stroke: "#ffffff", "stroke-width": 2.6 }, g);
+    make("line", { x1: 158, y1: 84.5, x2: 158, y2: 95.5, stroke: "#ffffff", "stroke-width": 2.6 }, g);
+    make("line", { x1: 152.5, y1: 90, x2: 163.5, y2: 90, stroke: "#ffffff", "stroke-width": 2.6 }, g);
+    text("silk-lg", 149, 138, "ARDUINO", g);
+    make("rect", { x: 190, y: 68, width: 62, height: 42, rx: 6, fill: "none", stroke: "#ffffff", "stroke-width": 2.4, opacity: 0.95 }, g);
+    text("silk-uno", 221, 97, "UNO", g);
+
+    // Power LED (lit green) and its label.
+    make("rect", { x: 266, y: 86, width: 11, height: 6, rx: 1, fill: "#3ddc6b", filter: "drop-shadow(0 0 3px #3ddc6b)" }, g);
+    text("silk-pinl", 283, 92, "ON", g);
+
+    // ICSP header (2x3 gray pads) on the right.
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 2; c++) {
+      make("rect", { x: 318 + c * 14, y: 128 + r * 14, width: 10, height: 10, fill: "#7d848c", stroke: "#5b6167", "stroke-width": 0.7 }, g);
+      make("circle", { cx: 323 + c * 14, cy: 133 + r * 14, r: 2, fill: "#3c4147" }, g);
+    }
+
+    // ATmega328P DIP-28: body, top notch, pin-1 dot, pin ticks, markings.
+    make("rect", { x: 64, y: 164, width: 228, height: 42, rx: 3, fill: "url(#chipGrad)", stroke: "#0c0d0f" }, g);
+    make("path", { d: "M 128 164 A 6 6 0 0 0 140 164 Z", fill: "#0f4a63" }, g);
+    make("circle", { cx: 82, cy: 185, r: 3.5, fill: "#101114" }, g);
+    make("circle", { cx: 178, cy: 185, r: 5, fill: "none", stroke: "#101114", "stroke-width": 1.5, opacity: 0.6 }, g);
     for (let i = 0; i < 14; i++) {
-      const x = 123 + i * 6.1;
-      make("rect", { x, y: 42.5, width: 3, height: 4, fill: "#b9bec5" }, g);
-      make("rect", { x, y: 77.5, width: 3, height: 4, fill: "#b9bec5" }, g);
+      const x = 72 + i * 16.2;
+      make("rect", { x, y: 159.5, width: 6, height: 4.5, fill: "#b9bec5" }, g);
+      make("rect", { x, y: 206, width: 6, height: 4.5, fill: "#b9bec5" }, g);
     }
-    text("silk-chip", 162, 61, "ATMEGA328P-PU", g);
-    text("silk-sm", 162, 71, "ATMEL", g);
+    text("silk-chip", 178, 182, "ATMEGA328P-PU", g);
+    text("silk-sm", 178, 196, "ATMEL", g);
 
-    // ICSP header (2x3 dots) and TX/RX LEDs.
-    for (let r = 0; r < 3; r++) for (let c = 0; c < 2; c++)
-      make("circle", { cx: 216 + c * 7, cy: 52 + r * 7, r: 2.1, fill: "#101114", stroke: "#c8a93c", "stroke-width": 0.8 }, g);
-    make("rect", { x: 214, y: 74, width: 7, height: 4, fill: "#ffd84d" }, g);
-    make("rect", { x: 214, y: 81, width: 7, height: 4, fill: "#3ddc6b" }, g);
-    text("silk-sm", 228, 77.5, "TX", g);
-    text("silk-sm", 228, 84.5, "RX", g);
+    // Header group titles and one rotated silkscreen label per hole.
+    text("silk-hdr", 219, 69, "DIGITAL (PWM ~)", g);
+    text("silk-hdr", 144, 217, "POWER", g);
+    text("silk-hdr", 282, 217, "ANALOG IN", g);
+    for (const [label, x] of UNO_DIGITAL) vtext(g, x + 2, 47, -90, label);
+    for (const [label, x] of [...UNO_POWER, ...UNO_ANALOG]) vtext(g, x - 2, 227, 90, label);
 
-    // Power jack and electrolytic capacitors, bottom-left.
-    make("circle", { cx: 24, cy: 93, r: 10.5, fill: "url(#jackGrad)", stroke: "#000" }, g);
-    make("circle", { cx: 24, cy: 93, r: 4.2, fill: "#000" }, g);
-    for (const cx of [56, 74]) {
-      make("circle", { cx, cy: 94, r: 7, fill: "url(#capGrad)", stroke: "#060a14" }, g);
-      make("ellipse", { cx, cy: 91.5, rx: 4.6, ry: 2.4, fill: "#c9ccd1", opacity: 0.85 }, g);
+    // Mounting holes in the bottom corners.
+    for (const [cx, cy] of [[11, 265], [344, 265]]) {
+      make("circle", { cx, cy, r: 5, fill: "#0f5d75", stroke: "#ffffff55", "stroke-width": 1 }, g);
     }
-
-    // Silkscreen: brand, model, infinity motif, power LED, mounting hole.
-    text("silk-lg", 252, 34, "ARDUINO", g);
-    text("silk-md", 252, 48, "UNO", g);
-    make("circle", { cx: 205, cy: 97, r: 7, class: "silk-ring", fill: "none", stroke: "#ffffff", "stroke-width": 1.6, opacity: 0.35 }, g);
-    make("circle", { cx: 218, cy: 97, r: 7, class: "silk-ring", fill: "none", stroke: "#ffffff", "stroke-width": 1.6, opacity: 0.35 }, g);
-    make("rect", { x: 246, y: 92, width: 11, height: 5.5, rx: 1, fill: "#3ddc6b", filter: "drop-shadow(0 0 3px #3ddc6b)" }, g);
-    text("silk-sm", 252, 88, "ON", g);
-    make("circle", { cx: 280, cy: 106, r: 4.2, fill: "#065043", stroke: "#ffffff66" }, g);
   } else if (part.type === "led") {
     const grp = make("g", { class: "led-body", "data-led": part.id }, g);
     grp.style.setProperty("--on", LED_COLORS[part.attrs?.color] || LED_COLORS.red);
@@ -338,7 +421,10 @@ export function createWiring(svg, onChange) {
         const y = p.y + pin.y;
         pinPos.set(node, { x, y, dir: pin.dir });
 
-        text(`pin-label${part.type === "led" ? " dark" : ""}`, x, p.y + pin.ly, pin.name, gPins);
+        // The Uno's pin names are part of its silkscreen (drawn in drawBody).
+        if (part.type !== "uno") {
+          text(`pin-label${part.type === "led" ? " dark" : ""}`, x, p.y + pin.ly, pin.name, gPins);
+        }
         const pg = make("g", { class: "pin", "data-node": node }, gPins);
         make("circle", { class: "pin-ring", cx: x, cy: y, r: 8.5, fill: "none" }, pg);
         make("circle", { class: "pin-hit", cx: x, cy: y, r: 9 }, pg);

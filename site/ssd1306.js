@@ -4,7 +4,7 @@
 // Scope: the commands used by common libraries (Adafruit SSD1306, U8g2) for
 // a 128x64 panel. Hardware scrolling, 128x32 panels and SPI are not modelled.
 
-const W = 128;　
+const W = 128;
 const H = 64;
 const PAGES = H / 8;
 
