@@ -9,7 +9,7 @@
 // as their real modules, and wires are Dupont-style jumper cables with
 // connector plugs seated in the header holes.
 
-import { LED_COLORS } from "./diagram.js";
+import { LED_COLORS } from "./diagram.js";　
 
 const NS = "http://www.w3.org/2000/svg";
 const UNO_W = 290;
